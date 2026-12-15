@@ -2,6 +2,7 @@ import json
 import os
 import re
 from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -21,8 +22,18 @@ from lifecycle_fixtures import (
     retained_of,
 )
 
-from train_commute_companion.model import AdviceRecord, EventKind, Obligation, okey
-from train_commute_companion.serde import encode
+from train_commute_companion import store as store_mod
+from train_commute_companion.compensation_state import JourneyRecord, PlannedJourney
+from train_commute_companion.history import JourneyHistory
+from train_commute_companion.model import (
+    AdviceRecord,
+    Direction,
+    EventKind,
+    Obligation,
+    OccurrenceKey,
+    okey,
+)
+from train_commute_companion.serde import dumps, encode
 from train_commute_companion.state import OccurrenceState
 from train_commute_companion.store import VERSION, JsonFileStore, PersistedState, StorageError
 
@@ -267,3 +278,58 @@ def test_too_deep_or_out_of_range_store_kept_aside(tmp_path):
         with pytest.raises(StorageError, match="broken-"):
             JsonFileStore(path).load()
         assert not path.exists()
+
+
+def test_unchanged_trips_are_not_encoded_again(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    store = JsonFileStore(path)
+    day = OccurrenceKey("p1", Direction.OUTBOUND, date(2026, 10, 27))
+    trips = {
+        okey(k): (
+            JourneyHistory(k, None, None, at("09:05"), False, False, False),
+            JourneyRecord(k, "RTD", PlannedJourney("RTD", at("08:12"), at("09:03"), "ns"), 1),
+        )
+        for k in (replace(day, service_date=day.service_date - timedelta(days=i)) for i in range(3))
+    }
+    state = replace(
+        full_state(),
+        commute_history={k: h for k, (h, _) in trips.items()},
+        journey_records={k: r for k, (_, r) in trips.items()},
+    )
+    encoded = []
+
+    def counted(x):
+        encoded.append(x)
+        return dumps(x)
+
+    monkeypatch.setattr(store_mod, "dumps", counted)
+
+    def saved(s, counter):
+        encoded.clear()
+        store.save(s)
+        envelope = {"version": VERSION, "write_counter": counter, "state": encode(s)}
+        assert path.read_text() == json.dumps(envelope, sort_keys=True)
+        return [x for x in encoded if isinstance(x, (JourneyHistory, JourneyRecord))]
+
+    assert len(saved(state, 1)) == 6
+    assert saved(replace(state, started_before=False), 2) == []
+    changed = replace(state.journey_records[okey(day)], revision=1)
+    state = replace(state, journey_records={**state.journey_records, okey(day): changed})
+    assert saved(state, 3) == [changed]
+    assert saved(replace(state, commute_history={}, journey_records={}), 4) == []
+    for row in (changed, *state.commute_history.values()):
+        hash(row)  # kept text is safe only while a row holds nothing that can change
+
+
+def test_a_file_put_back_after_a_failed_load_is_still_a_conflict(tmp_path):
+    path = tmp_path / "state.json"
+    store = JsonFileStore(path)
+    store.save(full_state())
+    raw = path.read_bytes()
+    path.unlink()
+    with pytest.raises(StorageError, match="state lost"):
+        store.load()
+    path.write_bytes(raw)
+    with pytest.raises(StorageError, match="changed by someone else"):
+        store.save(full_state())
+    assert path.read_bytes() == raw
