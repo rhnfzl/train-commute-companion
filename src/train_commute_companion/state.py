@@ -334,9 +334,11 @@ class OccurrenceState:
 # "live:<fact key>" -> "1" for what the latest healthy poll reported: a fact that a healthy poll no
 # longer reports has ended, so its delivery entry goes too and the same fact coming back later is
 # news (7.5); "unclear#<train key>" -> the fingerprint last told (rule 23); and the slots named by
-# `ToldDelay.slot` and `AlertFacts.moved_slot` -> the value last stated (`lifecycle.keep_stated`).
+# `ToldDelay.slot` and `AlertFacts.moved_slot` -> the value last stated (`lifecycle.keep_stated`);
+# and `HISTORY_CLEARED` -> "1" once the user deleted this trip's statistics row.
 _LIVE_PREFIX = "live:"
 _SENT_PREFIX = "sent:"
+HISTORY_CLEARED = "history-cleared"
 
 
 def sent_facts(keys: Mapping[str, str]) -> dict[str, Severity]:
