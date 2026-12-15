@@ -1898,6 +1898,9 @@ class Runtime:
         today = now.astimezone(TZ).date()
         history = dict(st.commute_history)
         notes = []
+        owed = {
+            o.fact_key for o in st.obligations if o.event.kind is EventKind.AFTER_TRIP_NOTE
+        }  # a note can be saved before its row when a save failed
         for k, s in st.occurrences.items():
             ctx = occurrence_ctx(st, s, now)
             closed = ctx is None or to_utc(now) >= to_utc(ctx.schedule.window_end)
@@ -1928,6 +1931,7 @@ class Runtime:
                 ):
                     if (
                         k not in history
+                        and k not in owed
                         and profile.alerts.after_trip_note
                         and arrival is not None
                         and arrival.astimezone(TZ).date() == today

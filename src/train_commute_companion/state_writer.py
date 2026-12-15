@@ -11,6 +11,7 @@ from train_commute_companion.history import JourneyHistory
 from train_commute_companion.model import (
     DirectionState,
     EventKind,
+    LegState,
     Obligation,
     OccurrenceKey,
     Severity,
@@ -157,7 +158,12 @@ def _pending_archives(
         and key not in durable.commute_history
         and (
             (s := remaining.get(key)) is None
-            or (s.direction_state is DirectionState.DONE and not s.not_travelling)
+            or (
+                s.direction_state is DirectionState.DONE
+                and not s.not_travelling
+                and s.lock is not None
+                and s.lock.legs[-1].state is LegState.DONE  # no newer poll withdrew the arrival
+            )
         )
     }
 

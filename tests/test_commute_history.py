@@ -22,6 +22,7 @@ from train_commute_companion.model import (
     okey,
 )
 from train_commute_companion.runtime import Runtime
+from train_commute_companion.state_writer import _pending_archives
 from train_commute_companion.store import StorageError
 
 DAY = date(2026, 11, 16)
@@ -328,3 +329,30 @@ async def test_failed_saves_never_repeat_the_trip_note(tmp_path, seen):
         await rig.rt.watchdog_once()
         assert len(_trip_notes(rig)) == 1, pattern
         assert rig.rt.commute_stats().journeys == 1, pattern
+
+
+async def test_a_trip_note_saved_without_its_row_is_not_queued_twice(tmp_path):
+    """A profile reload during a storage failure can save the waiting note before its row."""
+    rig, _, key = await _finished_before_the_window_closes(tmp_path)
+    rig.notifier.fails = lambda e: e.kind is EventKind.AFTER_TRIP_NOTE
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    seam.seed_state(rig.rt, commute_history={})
+    rig.clock.set("09:41")
+    await rig.rt.watchdog_once()
+    owed = [o for o in rig.rt.state.obligations if o.event.kind is EventKind.AFTER_TRIP_NOTE]
+    assert len(owed) == 1 and key in rig.rt.state.commute_history
+
+
+async def test_unsaved_row_is_dropped_when_a_newer_poll_withdraws_its_arrival(tmp_path):
+    rig, _, key = await _finished_before_the_window_closes(tmp_path)
+    durable = rig.rt.state
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    rows, state = rig.rt.state.commute_history, rig.rt.state.occurrences[key]
+    assert _pending_archives(durable, rows, {key: state}) == rows
+    lock = state.lock
+    assert lock is not None
+    last = replace(lock.legs[-1], state=LegState.RIDING, accept_value=None, watch_until=None)
+    withdrawn = replace(state, lock=replace(lock, legs=(*lock.legs[:-1], last)))
+    assert _pending_archives(durable, rows, {key: withdrawn}) == {}
