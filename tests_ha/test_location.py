@@ -327,6 +327,36 @@ async def test_home_wifi_at_departure_is_an_immediate_miss(hass):  # Q12 rule 3a
     assert loud(missed[0])
 
 
+async def test_home_wifi_lost_means_an_old_home_position_is_no_miss(hass):
+    # 2026-12-15: the phone app slept from home to the office and each train was told as missed
+    h = await setup_tcc(hass, SIGNALS, now="08:00")
+    set_person(hass, *HOME)
+    hass.states.async_set("device_tracker.phone_wifi", "home")
+    await start_tracker(h)
+    await drive(h, "08:04")
+    hass.states.async_set("device_tracker.phone_wifi", "not_home")  # left, with no new position
+    await drive(h, "08:30")
+    assert await spied(h) == []  # the old position vouches for nothing
+    assert any("has left" in t for t in texts(h)), texts(h)  # the silent hedge stays
+    assert not any("missed" in t.lower() for t in texts(h)), texts(h)
+
+
+async def test_home_wifi_lost_while_a_vouch_waits_stops_it(hass):
+    h = await setup_tcc(hass, SIGNALS, now="08:00")
+    set_person(hass, *HOME)
+    hass.states.async_set("device_tracker.phone_wifi", "home")
+    await start_tracker(h)
+    await drive(h, "08:06")
+    data = h.entry.runtime_data
+    async with data.tracker._locks["p1"]:  # an earlier fix is still being handled
+        h.clock.jump(2)
+        ha_rig.FREEZER.tick(120)
+        await data.coordinator.async_refresh()  # 08:08: the vouch before the 08:12 is queued
+        assert data.tracker._still_sent["p1"]
+        hass.states.async_set("device_tracker.phone_wifi", "not_home")
+    assert await spied(h) == []
+
+
 @pytest.mark.parametrize(
     ("activity", "attrs", "proves_miss"),
     [
