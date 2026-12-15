@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from itertools import product
 
 import pytest
 import runtime_seam as seam
@@ -21,6 +22,8 @@ from train_commute_companion.model import (
     okey,
 )
 from train_commute_companion.runtime import Runtime
+from train_commute_companion.state_writer import _pending_archives
+from train_commute_companion.store import StorageError
 
 DAY = date(2026, 11, 16)
 
@@ -212,3 +215,144 @@ async def test_sunday_recap_sends_once_and_deletion_survives_restart(tmp_path):
     assert not rig.rt.state.commute_history
     assert not rig.rt.state.commute_recap_weeks
     assert rig.rt.commute_stats().journeys == 0
+
+
+async def _finished_before_the_window_closes(tmp_path, *, done=True, seen=False):
+    """p1's outbound window is 07:30-10:00: the train is in at 09:24, its last watch ends 09:39."""
+    rig = Rig(tmp_path, now="08:05")
+    rig.write(text=PROFILE.split('  - id: "p2"')[0])
+    await rig.rt.start()
+    (record,) = rig.rt.arrival_records()
+    key = okey(record.key)
+    state = rig.rt.state.occurrences[key]
+    lock = state.lock
+    assert lock is not None
+    last = replace(
+        lock.legs[-1], state=LegState.DONE, accept_value=at("09:24"), watch_until=at("09:39")
+    )
+    rig.occ_set(
+        replace(
+            state,
+            lock=replace(lock, legs=(*lock.legs[:-1], last)),
+            direction_state=DirectionState.DONE if done else state.direction_state,
+            at_station=True,
+            zone_reports={record.destination: at("09:25")} if seen else {},
+        ),
+        key=key,
+    )
+    seam.save_state(rig.rt)
+    return rig, record.key, key
+
+
+def _trip_notes(rig):
+    return [e for e in rig.notifier.attempts if e.kind is EventKind.AFTER_TRIP_NOTE]
+
+
+async def test_trip_note_comes_when_the_journey_ends_not_when_the_window_closes(tmp_path):
+    rig, _, key = await _finished_before_the_window_closes(tmp_path)
+    rig.clock.set("09:38")
+    await rig.rt.watchdog_once()
+    assert _trip_notes(rig) == []  # NS can still move the arrival
+
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    (note,) = _trip_notes(rig)
+    assert "09:24" in note.text
+    assert key in rig.rt.state.occurrences  # kept, so the open window does not start it again
+    assert rig.rt.commute_stats().journeys == 1
+
+    await rig.restart()
+    rig.clock.set("23:00")
+    await rig.rt.watchdog_once()
+    assert key not in rig.rt.state.occurrences
+    assert len(_trip_notes(rig)) == 1 and rig.rt.commute_stats().journeys == 1
+
+
+async def test_statistics_deleted_after_the_trip_note_stay_deleted(tmp_path):
+    rig, _, _ = await _finished_before_the_window_closes(tmp_path)
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    assert rig.rt.clear_commute_history()
+    await rig.restart()
+    for now in ("09:41", "23:00"):
+        rig.clock.set(now)
+        await rig.rt.watchdog_once()
+        assert not rig.rt.state.commute_history
+    assert len(_trip_notes(rig)) == 1
+
+
+async def test_not_travelling_after_the_trip_note_removes_the_journey(tmp_path):
+    rig, k, _ = await _finished_before_the_window_closes(tmp_path)
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    assert rig.rt.commute_stats().journeys == 1
+    assert await rig.rt.not_travelling(k.profile_id, k.service_date, k.direction) is None
+    assert rig.rt.commute_stats().journeys == 0
+    rig.clock.set("23:00")
+    await rig.rt.watchdog_once()
+    assert rig.rt.commute_stats().journeys == 0
+
+
+async def test_skipping_the_rest_of_the_day_keeps_the_finished_morning_journey(tmp_path):
+    rig, k, key = await _finished_before_the_window_closes(tmp_path)
+    for now in ("09:40", "10:30"):
+        rig.clock.set(now)
+        await rig.rt.watchdog_once()
+    assert key not in rig.rt.state.occurrences
+    rig.clock.set("17:00")
+    assert await rig.rt.not_travelling(k.profile_id, k.service_date, whole_day=True) is None
+    await rig.rt.watchdog_once()
+    assert rig.rt.commute_stats().journeys == 1
+
+
+@pytest.mark.parametrize("seen", [False, True])
+async def test_failed_saves_never_repeat_the_trip_note(tmp_path, seen):
+    for pattern in product((True, False), repeat=5):
+        rig, _, _ = await _finished_before_the_window_closes(tmp_path, done=False, seen=seen)
+        outcomes, save = iter(pattern), rig.store.save
+
+        def flaky(state, outcomes=outcomes, save=save):
+            if not next(outcomes, True):
+                raise StorageError("disk full")
+            save(state)
+
+        def ticking(clock=rig.clock):  # an alert's id holds its time: a frozen clock hides a twin
+            clock.t += timedelta(milliseconds=1)
+            return clock.t
+
+        rig.store.save, rig.clock.now = flaky, ticking
+        rig.clock.set("09:40")
+        for _ in range(8):
+            await rig.rt.watchdog_once()
+            rig.clock.jump(1)
+        rig.clock.set("23:00")
+        await rig.rt.watchdog_once()
+        assert len(_trip_notes(rig)) == 1, pattern
+        assert rig.rt.commute_stats().journeys == 1, pattern
+
+
+async def test_a_trip_note_saved_without_its_row_is_not_queued_twice(tmp_path):
+    """A profile reload during a storage failure can save the waiting note before its row."""
+    rig, _, key = await _finished_before_the_window_closes(tmp_path)
+    rig.notifier.fails = lambda e: e.kind is EventKind.AFTER_TRIP_NOTE
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    seam.seed_state(rig.rt, commute_history={})
+    rig.clock.set("09:41")
+    await rig.rt.watchdog_once()
+    owed = [o for o in rig.rt.state.obligations if o.event.kind is EventKind.AFTER_TRIP_NOTE]
+    assert len(owed) == 1 and key in rig.rt.state.commute_history
+
+
+async def test_unsaved_row_is_dropped_when_a_newer_poll_withdraws_its_arrival(tmp_path):
+    rig, _, key = await _finished_before_the_window_closes(tmp_path)
+    durable = rig.rt.state
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    rows, state = rig.rt.state.commute_history, rig.rt.state.occurrences[key]
+    assert _pending_archives(durable, rows, {key: state}) == rows
+    lock = state.lock
+    assert lock is not None
+    last = replace(lock.legs[-1], state=LegState.RIDING, accept_value=None, watch_until=None)
+    withdrawn = replace(state, lock=replace(lock, legs=(*lock.legs[:-1], last)))
+    assert _pending_archives(durable, rows, {key: withdrawn}) == {}
