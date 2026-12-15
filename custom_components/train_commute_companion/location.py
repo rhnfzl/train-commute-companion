@@ -267,6 +267,9 @@ class LocationTracker:
                     )
                 )
                 ev = evidence(self._hass, profile.location, zone, self._since, None, inside)
+                if ev.wifi is False:  # off the place's Wi-Fi: an old position no longer says "here"
+                    self._still_sent.get(pid, set()).discard(key)
+                    return
                 event = LocationEvent(zone, "still", at, ev)
                 if key.endswith("|leave_by"):
                     source = profile.location
