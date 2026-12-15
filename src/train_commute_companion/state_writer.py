@@ -9,6 +9,7 @@ from typing import Any
 
 from train_commute_companion.history import JourneyHistory
 from train_commute_companion.model import (
+    DirectionState,
     EventKind,
     Obligation,
     OccurrenceKey,
@@ -146,12 +147,18 @@ def _prune(st: PersistedState) -> PersistedState:
 def _pending_archives(
     durable: PersistedState,
     history: Mapping[str, JourneyHistory],
-    remaining: Collection[str],
+    remaining: Mapping[str, OccurrenceState],
 ) -> dict[str, JourneyHistory]:
+    """The unsaved rows of trips that ended: archived, or kept only until their window closes."""
     return {
         key: row
         for key, row in history.items()
-        if key in durable.occurrences and key not in remaining and key not in durable.commute_history
+        if key in durable.occurrences
+        and key not in durable.commute_history
+        and (
+            (s := remaining.get(key)) is None
+            or (s.direction_state is DirectionState.DONE and not s.not_travelling)
+        )
     }
 
 

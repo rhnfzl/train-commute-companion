@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from itertools import product
 
 import pytest
 import runtime_seam as seam
@@ -21,6 +22,7 @@ from train_commute_companion.model import (
     okey,
 )
 from train_commute_companion.runtime import Runtime
+from train_commute_companion.store import StorageError
 
 DAY = date(2026, 11, 16)
 
@@ -214,7 +216,7 @@ async def test_sunday_recap_sends_once_and_deletion_survives_restart(tmp_path):
     assert rig.rt.commute_stats().journeys == 0
 
 
-async def _finished_before_the_window_closes(tmp_path):
+async def _finished_before_the_window_closes(tmp_path, *, done=True, seen=False):
     """p1's outbound window is 07:30-10:00: the train is in at 09:24, its last watch ends 09:39."""
     rig = Rig(tmp_path, now="08:05")
     rig.write(text=PROFILE.split('  - id: "p2"')[0])
@@ -231,7 +233,9 @@ async def _finished_before_the_window_closes(tmp_path):
         replace(
             state,
             lock=replace(lock, legs=(*lock.legs[:-1], last)),
-            direction_state=DirectionState.DONE,
+            direction_state=DirectionState.DONE if done else state.direction_state,
+            at_station=True,
+            zone_reports={record.destination: at("09:25")} if seen else {},
         ),
         key=key,
     )
@@ -286,3 +290,41 @@ async def test_not_travelling_after_the_trip_note_removes_the_journey(tmp_path):
     rig.clock.set("23:00")
     await rig.rt.watchdog_once()
     assert rig.rt.commute_stats().journeys == 0
+
+
+async def test_skipping_the_rest_of_the_day_keeps_the_finished_morning_journey(tmp_path):
+    rig, k, key = await _finished_before_the_window_closes(tmp_path)
+    for now in ("09:40", "10:30"):
+        rig.clock.set(now)
+        await rig.rt.watchdog_once()
+    assert key not in rig.rt.state.occurrences
+    rig.clock.set("17:00")
+    assert await rig.rt.not_travelling(k.profile_id, k.service_date, whole_day=True) is None
+    await rig.rt.watchdog_once()
+    assert rig.rt.commute_stats().journeys == 1
+
+
+@pytest.mark.parametrize("seen", [False, True])
+async def test_failed_saves_never_repeat_the_trip_note(tmp_path, seen):
+    for pattern in product((True, False), repeat=5):
+        rig, _, _ = await _finished_before_the_window_closes(tmp_path, done=False, seen=seen)
+        outcomes, save = iter(pattern), rig.store.save
+
+        def flaky(state, outcomes=outcomes, save=save):
+            if not next(outcomes, True):
+                raise StorageError("disk full")
+            save(state)
+
+        def ticking(clock=rig.clock):  # an alert's id holds its time: a frozen clock hides a twin
+            clock.t += timedelta(milliseconds=1)
+            return clock.t
+
+        rig.store.save, rig.clock.now = flaky, ticking
+        rig.clock.set("09:40")
+        for _ in range(8):
+            await rig.rt.watchdog_once()
+            rig.clock.jump(1)
+        rig.clock.set("23:00")
+        await rig.rt.watchdog_once()
+        assert len(_trip_notes(rig)) == 1, pattern
+        assert rig.rt.commute_stats().journeys == 1, pattern

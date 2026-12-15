@@ -1901,8 +1901,10 @@ class Runtime:
         for k, s in st.occurrences.items():
             ctx = occurrence_ctx(st, s, now)
             closed = ctx is None or to_utc(now) >= to_utc(ctx.schedule.window_end)
-            if s.not_travelling:
-                history.pop(k, None)  # skipped after its trip note: not a journey after all
+            if s.not_travelling and s.lock is not None:
+                # skipped after its trip note: not a journey after all. A whole-day skip recreates
+                # an archived trip without its lock: that finished journey keeps its row
+                history.pop(k, None)
             if may_archive(s, now, pending_journey_warnings(st.obligations, s.key)):
                 profile = routing_profile(st, s.key.profile_id, s.route_revision)
                 record = st.journey_records.get(k)
