@@ -19,7 +19,7 @@ alerts:
 
 - **Record commute statistics** defaults to on. The companion keeps up to 400 calendar days of rows locally. Rows contain the journey date, direction, planned times, NS arrival, and journey-change flags. They contain no coordinates or phone location.
 - **Send a silent weekly recap** defaults to on. The companion sends at most one recap per profile each Sunday after 19:00 in the Netherlands, when that week has recorded journeys.
-- **Send a silent note after a journey** defaults to on. The companion sends the NS arrival note when it finishes monitoring on the arrival day.
+- **Send a silent note after a journey** defaults to on. The companion sends the NS arrival note about 40 minutes after your train arrives, when the arrival time is final. It does not wait for the travel window to close.
 
 Turning off statistics stops recording and hides that profile's metrics. It also disables both notifications. The reminders use the profile's routine notification channels and quiet-hour settings. Disable a reminder by itself to keep the statistics without that message.
 

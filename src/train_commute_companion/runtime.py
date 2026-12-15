@@ -236,6 +236,7 @@ from train_commute_companion.runtime_state import (
 )
 from train_commute_companion.schedule import dated_schedule, schedules_active
 from train_commute_companion.state import (
+    HISTORY_CLEARED,
     BaselineHistory,
     Commitment,
     LockSource,
@@ -704,6 +705,13 @@ class Runtime:
         return self._writer.commit_strict(
             replace(
                 st,
+                # a finished trip still held by its open window must not write its row again
+                occurrences={
+                    k: replace(s, alert_keys={**s.alert_keys, HISTORY_CLEARED: "1"})
+                    if k in st.commute_history
+                    else s
+                    for k, s in st.occurrences.items()
+                },
                 commute_history={},
                 commute_recap_weeks={},
                 obligations=tuple(o for o in st.obligations if o.event.kind not in HISTORY_ALERTS),
@@ -1882,7 +1890,8 @@ class Runtime:
 
     def _archived(self, st: PersistedState, now: datetime) -> PersistedState:
         """Rule 6: an occurrence leaves the store once it ended and its pending journey warnings
-        were delivered; it stays until its window closed so it is not created again."""
+        were delivered; it stays until its window closed so it is not created again. Its history
+        row and trip note do not wait for that: an accepted arrival is told once the trip ended."""
         if self._writer.waiting:
             return st  # A newer poll can have reopened an arrival while the store is down.
         occs = {}
@@ -1892,9 +1901,9 @@ class Runtime:
         for k, s in st.occurrences.items():
             ctx = occurrence_ctx(st, s, now)
             closed = ctx is None or to_utc(now) >= to_utc(ctx.schedule.window_end)
-            if closed and may_archive(s, now, pending_journey_warnings(st.obligations, s.key)):
-                self._memory.forget(k)
-                self._navigation_answers.pop(k, None)
+            if s.not_travelling:
+                history.pop(k, None)  # skipped after its trip note: not a journey after all
+            if may_archive(s, now, pending_journey_warnings(st.obligations, s.key)):
                 profile = routing_profile(st, s.key.profile_id, s.route_revision)
                 record = st.journey_records.get(k)
                 last = s.lock.legs[-1] if s.lock is not None else None
@@ -1910,6 +1919,8 @@ class Runtime:
                     profile is not None
                     and profile.alerts.commute_stats
                     and not s.not_travelling
+                    and HISTORY_CLEARED not in s.alert_keys
+                    and (closed or arrival is not None)
                     and record is not None
                     and (row := history_row(record, s.history_flags, arrival)) is not None
                 ):
@@ -1939,7 +1950,10 @@ class Runtime:
                             )
                         )
                     history[k] = row
-                continue
+                if closed:
+                    self._memory.forget(k)
+                    self._navigation_answers.pop(k, None)
+                    continue
             occs[k] = s
         # snapshots are pruned on write
         held = {

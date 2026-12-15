@@ -212,3 +212,77 @@ async def test_sunday_recap_sends_once_and_deletion_survives_restart(tmp_path):
     assert not rig.rt.state.commute_history
     assert not rig.rt.state.commute_recap_weeks
     assert rig.rt.commute_stats().journeys == 0
+
+
+async def _finished_before_the_window_closes(tmp_path):
+    """p1's outbound window is 07:30-10:00: the train is in at 09:24, its last watch ends 09:39."""
+    rig = Rig(tmp_path, now="08:05")
+    rig.write(text=PROFILE.split('  - id: "p2"')[0])
+    await rig.rt.start()
+    (record,) = rig.rt.arrival_records()
+    key = okey(record.key)
+    state = rig.rt.state.occurrences[key]
+    lock = state.lock
+    assert lock is not None
+    last = replace(
+        lock.legs[-1], state=LegState.DONE, accept_value=at("09:24"), watch_until=at("09:39")
+    )
+    rig.occ_set(
+        replace(
+            state,
+            lock=replace(lock, legs=(*lock.legs[:-1], last)),
+            direction_state=DirectionState.DONE,
+        ),
+        key=key,
+    )
+    seam.save_state(rig.rt)
+    return rig, record.key, key
+
+
+def _trip_notes(rig):
+    return [e for e in rig.notifier.attempts if e.kind is EventKind.AFTER_TRIP_NOTE]
+
+
+async def test_trip_note_comes_when_the_journey_ends_not_when_the_window_closes(tmp_path):
+    rig, _, key = await _finished_before_the_window_closes(tmp_path)
+    rig.clock.set("09:38")
+    await rig.rt.watchdog_once()
+    assert _trip_notes(rig) == []  # NS can still move the arrival
+
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    (note,) = _trip_notes(rig)
+    assert "09:24" in note.text
+    assert key in rig.rt.state.occurrences  # kept, so the open window does not start it again
+    assert rig.rt.commute_stats().journeys == 1
+
+    await rig.restart()
+    rig.clock.set("23:00")
+    await rig.rt.watchdog_once()
+    assert key not in rig.rt.state.occurrences
+    assert len(_trip_notes(rig)) == 1 and rig.rt.commute_stats().journeys == 1
+
+
+async def test_statistics_deleted_after_the_trip_note_stay_deleted(tmp_path):
+    rig, _, _ = await _finished_before_the_window_closes(tmp_path)
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    assert rig.rt.clear_commute_history()
+    await rig.restart()
+    for now in ("09:41", "23:00"):
+        rig.clock.set(now)
+        await rig.rt.watchdog_once()
+        assert not rig.rt.state.commute_history
+    assert len(_trip_notes(rig)) == 1
+
+
+async def test_not_travelling_after_the_trip_note_removes_the_journey(tmp_path):
+    rig, k, _ = await _finished_before_the_window_closes(tmp_path)
+    rig.clock.set("09:40")
+    await rig.rt.watchdog_once()
+    assert rig.rt.commute_stats().journeys == 1
+    assert await rig.rt.not_travelling(k.profile_id, k.service_date, k.direction) is None
+    assert rig.rt.commute_stats().journeys == 0
+    rig.clock.set("23:00")
+    await rig.rt.watchdog_once()
+    assert rig.rt.commute_stats().journeys == 0
