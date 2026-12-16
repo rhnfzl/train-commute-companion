@@ -8,7 +8,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -25,11 +25,13 @@ from train_commute_companion.model import (
     WebhookCopy,
     okey,
 )
-from train_commute_companion.serde import decode, encode
+from train_commute_companion.serde import decode, dumps
 from train_commute_companion.state import BaselineHistory, LookAheadLedger, OccurrenceState
 from train_commute_companion.travel_plans import PlanReceipt, TravelPlan
 
 VERSION = 2
+# Finished trips pile up here for months. Their rows are immutable all the way down.
+_ROWS = ("commute_history", "journey_records")
 _V1 = 1  # read for as long as such files may exist; only VERSION is ever written
 
 
@@ -189,14 +191,20 @@ def read_state(version: object, raw: Any) -> PersistedState:
     return st
 
 
-def _read_counter(path: Path) -> int | None:
-    """The write counter on disk; None when there is no file. Anything unreadable is an error."""
+def _read_raw(path: Path) -> bytes | None:
+    """The file on disk; None when there is no file."""
     try:
-        raw = path.read_bytes()
+        return path.read_bytes()
     except FileNotFoundError:
         return None
     except OSError as e:
         raise StorageError(f"cannot read {path.name}: {e}") from e
+
+
+def _counter(raw: bytes | None, path: Path) -> int | None:
+    """The write counter in `raw`; None when there is no file. Anything unreadable is an error."""
+    if raw is None:
+        return None
     try:
         counter = json.loads(raw)["write_counter"]
     except (ValueError, KeyError, TypeError, RecursionError) as e:
@@ -211,6 +219,10 @@ class JsonFileStore:
         self._path = path
         self._marker = path.with_name(path.name + ".started")
         self._last: int | None = None  # the counter this store last read or wrote; None: no file
+        # the file exactly as this store last wrote it, and its counter
+        self._wrote: tuple[bytes | None, int | None] = (None, None)
+        # each row of the last write with its JSON, by id; holding the row keeps its id taken
+        self._rows: dict[int, tuple[object, str]] = {}
         self.phase = StorePhase.UNREAD
 
     def _set_aside(self, why: str) -> StorageError:
@@ -266,25 +278,46 @@ class JsonFileStore:
         except OSError as error:
             raise StorageError(f"cannot own {self._path.name}: {error}") from error
 
+    def _state_text(self, s: PersistedState) -> tuple[str, dict[int, tuple[object, str]]]:
+        """`dumps(s)`, encoding only the rows that were not in the last write."""
+        rows: dict[int, tuple[object, str]] = {}
+        out = []
+        for name in sorted(f.name for f in fields(s)):
+            value = getattr(s, name)
+            if name in _ROWS:
+                texts = []
+                for k, row in sorted(value.items()):
+                    rows[id(row)] = kept = self._rows.get(id(row)) or (row, dumps(row))
+                    texts.append(f"{json.dumps(k)}: {kept[1]}")
+                text = f"{{{', '.join(texts)}}}"
+            else:
+                text = dumps(value)
+            out.append(f'"{name}": {text}')
+        return f"{{{', '.join(out)}}}", rows
+
     def _save_owned(self, s: PersistedState) -> None:
         if self.phase is StorePhase.CONFLICT:
             raise StorageError("store ownership was lost; reload before writing another history")
-        if _read_counter(self._path) != self._last:
+        raw = _read_raw(self._path)
+        wrote, counter = self._wrote
+        if raw != wrote:  # else byte for byte what this store wrote: no need to parse it
+            counter = _counter(raw, self._path)
+        if counter != self._last:
             self.phase = StorePhase.CONFLICT
             raise StorageError(
                 f"{self._path.name} was changed by someone else since this app last read or "
                 "wrote it; refusing to merge two histories"
             )
         counter = (self._last or 0) + 1
-        text = json.dumps(
-            {"version": VERSION, "write_counter": counter, "state": encode(s)}, sort_keys=True
-        )
+        state, rows = self._state_text(s)
+        text = f'{{"state": {state}, "version": {VERSION}, "write_counter": {counter}}}'
+        data = text.encode()
         tmp = ""
         new_marker = False
         try:
             fd, tmp = tempfile.mkstemp(".new", "store-", self._path.parent)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
             new_marker = not self._marker.exists()
@@ -300,5 +333,5 @@ class JsonFileStore:
             if tmp:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp)
-        self._last = counter
+        self._last, self._wrote, self._rows = counter, (data, counter), rows
         self.phase = StorePhase.READY
