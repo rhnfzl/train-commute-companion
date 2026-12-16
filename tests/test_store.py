@@ -317,6 +317,7 @@ def test_unchanged_trips_are_not_encoded_again(tmp_path, monkeypatch):
     state = replace(state, journey_records={**state.journey_records, okey(day): changed})
     assert saved(state, 3) == [changed]
     assert saved(replace(state, commute_history={}, journey_records={}), 4) == []
+    assert len(saved(state, 5)) == 6  # rows that left the state are not kept
     for row in (changed, *state.commute_history.values()):
         hash(row)  # kept text is safe only while a row holds nothing that can change
 
@@ -333,3 +334,31 @@ def test_a_file_put_back_after_a_failed_load_is_still_a_conflict(tmp_path):
     with pytest.raises(StorageError, match="changed by someone else"):
         store.save(full_state())
     assert path.read_bytes() == raw
+
+
+def test_a_new_trip_never_gets_the_text_of_one_that_is_gone(tmp_path):
+    path = tmp_path / "state.json"
+    store = JsonFileStore(path)
+    for i in range(50):  # a freed row's id soon belongs to a new row
+        key = OccurrenceKey(f'"p\\{i}é', Direction.RETURN, date(2026, 10, 27))
+        state = replace(
+            full_state(),
+            commute_history={okey(key): JourneyHistory(key, None, None, None, True, False, False)},
+        )
+        store.save(state)
+        assert json.loads(path.read_bytes())["state"] == encode(state)
+        del state
+
+
+@pytest.mark.parametrize("reopened", [False, True])
+def test_a_file_deleted_under_the_store_is_a_conflict(tmp_path, reopened):
+    path = tmp_path / "state.json"
+    store = JsonFileStore(path)
+    store.save(full_state())
+    if reopened:
+        store = JsonFileStore(path)
+        store.load()
+    path.unlink()
+    with pytest.raises(StorageError, match="changed by someone else"):
+        store.save(full_state())
+    assert not path.exists()

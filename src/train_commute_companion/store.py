@@ -219,7 +219,8 @@ class JsonFileStore:
         self._path = path
         self._marker = path.with_name(path.name + ".started")
         self._last: int | None = None  # the counter this store last read or wrote; None: no file
-        self._raw: bytes | None = None  # the file exactly as this store last wrote it
+        # the file exactly as this store last wrote it, and its counter
+        self._wrote: tuple[bytes | None, int | None] = (None, None)
         # each row of the last write with its JSON, by id; holding the row keeps its id taken
         self._rows: dict[int, tuple[object, str]] = {}
         self.phase = StorePhase.UNREAD
@@ -236,7 +237,6 @@ class JsonFileStore:
         return StorageError(f"{why}; kept as {broken.name}")
 
     def load(self) -> PersistedState | None:
-        self._raw = None  # the counter comes from this read now
         try:
             raw = self._path.read_bytes()
         except FileNotFoundError:
@@ -299,8 +299,10 @@ class JsonFileStore:
         if self.phase is StorePhase.CONFLICT:
             raise StorageError("store ownership was lost; reload before writing another history")
         raw = _read_raw(self._path)
-        # byte for byte what this store wrote last holds its counter: no need to parse it
-        if (raw is None or raw != self._raw) and _counter(raw, self._path) != self._last:
+        wrote, counter = self._wrote
+        if raw != wrote:  # else byte for byte what this store wrote: no need to parse it
+            counter = _counter(raw, self._path)
+        if counter != self._last:
             self.phase = StorePhase.CONFLICT
             raise StorageError(
                 f"{self._path.name} was changed by someone else since this app last read or "
@@ -309,12 +311,13 @@ class JsonFileStore:
         counter = (self._last or 0) + 1
         state, rows = self._state_text(s)
         text = f'{{"state": {state}, "version": {VERSION}, "write_counter": {counter}}}'
+        data = text.encode()
         tmp = ""
         new_marker = False
         try:
             fd, tmp = tempfile.mkstemp(".new", "store-", self._path.parent)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
             new_marker = not self._marker.exists()
@@ -330,5 +333,5 @@ class JsonFileStore:
             if tmp:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp)
-        self._last, self._raw, self._rows = counter, text.encode(), rows
+        self._last, self._wrote, self._rows = counter, (data, counter), rows
         self.phase = StorePhase.READY
