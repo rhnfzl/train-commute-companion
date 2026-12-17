@@ -114,6 +114,7 @@ class TravelActions:
         preferences: TravelPreferences | None = None,
         *,
         language_identity: str | None = None,
+        read_only: frozenset[str] = frozenset(),
     ) -> None:
         self.rt = rt
         self.preferences = preferences
@@ -126,6 +127,7 @@ class TravelActions:
             if language_identity is not None
             else None
         )
+        self._read_only = {agent.key for name, agent in self._agents.items() if name in read_only}
         self._path = path
         self._safe = True
         self._policies: dict[str, str] = {}
@@ -158,7 +160,9 @@ class TravelActions:
         )
 
     def policy(self, agent: Agent) -> str:
-        return self._policies.get(agent.key, "ask") if self._safe else "deny"
+        if not self._safe or agent.key in self._read_only:
+            return "deny"
+        return self._policies.get(agent.key, "ask")
 
     def language_policy(self) -> str:
         return self.policy(self._language) if self._language else "ask"
@@ -173,6 +177,8 @@ class TravelActions:
         agent = self._language if name == LANGUAGE_SOURCE else self._agents.get(name)
         if agent is None or policy not in POLICY_LABELS:
             return result("invalid", "Unknown agent or permission.")
+        if agent.key in self._read_only:
+            return result("denied", f"{name} is read-only in the companion's settings.")
         if not self._safe:
             return result("retry", "Repair the agent permissions file before changing access.")
         sources = list(self._agents.values())

@@ -113,6 +113,25 @@ def add_travel_tools(server: MCPServer, dispatch: Dispatch) -> None:
 
     @server.tool(
         description=(
+            "Look back at today's trains between two NS stations: which ones left, were cancelled "
+            "or were cut short, with the real departure time, carriages, seats and NS's crowd "
+            "forecast. Use it to explain a crowded or missing train. 'until' (HH:MM in the "
+            "Netherlands, default now) is the last scheduled departure to include, so pass the "
+            "traveller's own train. It covers the 90 minutes before that. It knows today only. "
+            "'unknown' means NS reported no departure, so do not say that train ran. The crowd "
+            "level is a forecast, not a count. It shares check_trip's 30-second limit."
+        ),
+        annotations=READ_ONLY.model_copy(update={"open_world_hint": True}),
+        structured_output=True,
+    )
+    async def check_earlier_trains(
+        origin: str, destination: str, until: str | None = None
+    ) -> dict[str, Any]:
+        request = {"tool": "check_earlier_trains", "origin": origin, "destination": destination}
+        return await _call(dispatch, request if until is None else {**request, "until": until})
+
+    @server.tool(
+        description=(
             "List regular commute profiles and saved one-off, temporary and ongoing travel plans. "
             "Use profile_id for a regular commute or plan_id for a saved plan in get_next_connections."
         ),

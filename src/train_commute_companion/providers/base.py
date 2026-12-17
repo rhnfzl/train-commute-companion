@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol, Self
 
-from train_commute_companion.model import Connection, Profile, Stop
+from train_commute_companion.model import Connection, CrowdForecast, Profile, Stop, TrainId
 
 
 class ProviderError(Exception):
@@ -143,6 +143,26 @@ class ActiveDisruptions:
     coverage: Literal["complete", "unknown"]
 
 
+@dataclass(frozen=True, slots=True)
+class TrainCall:
+    """One stop in a train's own record, as far as NS reported it."""
+
+    uic: str
+    departed: datetime | None = None  # reported only, never the schedule
+    departure_cancelled: bool = False
+    arrival_cancelled: bool = False
+    crowd_forecast: CrowdForecast | None = None
+    carriages: int | None = None
+    seats: int | None = None
+    planned_seats: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TrainRecord:
+    calls: tuple[TrainCall, ...]
+    notes: tuple[str, ...] = ()
+
+
 class Provider(Protocol):
     @property
     def positions(self) -> Mapping[str, tuple[float, float]]:
@@ -153,6 +173,10 @@ class Provider(Protocol):
         """Raises ProviderError or a subclass on a failed request or an unreadable answer, a
         transport error included: the runtime handles nothing else from a provider but its own
         deadline's TimeoutError."""
+        ...
+
+    async def train_record(self, train: TrainId) -> TrainRecord:
+        """What this train did at each stop. Raises as `trips` does."""
         ...
 
     async def planned_works(self) -> PlannedWorks:

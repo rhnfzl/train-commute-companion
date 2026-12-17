@@ -566,6 +566,40 @@ _MESSAGES = {
     "trip.platform_reported": (" Platform {platform} reported.", " Gemeld spoor: {platform}."),
     "trip.platform_scheduled": (" Platform {platform} scheduled.", " Gepland spoor: {platform}."),
     "trip.crowd": (" Crowd forecast: {level}.", " Verwachte drukte: {level}."),
+    "earlier.window": (
+        "Trains scheduled today from {start} to {until}.",
+        "Treinen volgens de dienstregeling van vandaag, {start} tot {until}.",
+    ),
+    "earlier.train": (
+        "{time} {train} to {destination}: {outcome}.",
+        "{time} {train} naar {destination}: {outcome}.",
+    ),
+    "earlier.ran": ("left at {time}", "vertrokken om {time}"),
+    "earlier.cancelled": ("cancelled here", "reed hier niet"),
+    "earlier.cut_short": (
+        "left at {time} but did not reach that stop",
+        "vertrokken om {time} maar kwam niet tot die halte",
+    ),
+    "earlier.unknown": (
+        "NS reports no departure, so it is unknown if it ran",
+        "NS meldt geen vertrek, dus het is onbekend of deze trein reed",
+    ),
+    "earlier.length": (
+        " {carriages} carriages, {seats} seats.",
+        " {carriages} bakken, {seats} zitplaatsen.",
+    ),
+    "earlier.shorter": (
+        " Shorter than planned ({seats} seats).",
+        " Korter dan gepland ({seats} zitplaatsen).",
+    ),
+    "earlier.none": (
+        "NS returned no trains for this route in that period.",
+        "NS gaf geen treinen voor deze route in die periode.",
+    ),
+    "earlier.truncated": (
+        "Not every train in this period is listed.",
+        "Niet elke trein in deze periode staat in de lijst.",
+    ),
     "trip.no_options": (
         "NS returned no usable upcoming train options for this route.",
         "NS gaf geen bruikbare treinopties voor deze route.",

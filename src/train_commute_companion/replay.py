@@ -16,12 +16,13 @@ import yaml
 from train_commute_companion.calendar import TZ, hhmm, resolve_local
 from train_commute_companion.location import LOCATION_KINDS, LocationEvent
 from train_commute_companion.messages import ATTRIBUTION
-from train_commute_companion.model import AlertEvent, Connection
+from train_commute_companion.model import AlertEvent, Connection, TrainId
 from train_commute_companion.providers.base import (
     ActiveDisruptions,
     PlannedWorks,
     ProviderAnswer,
     Query,
+    TrainRecord,
 )
 from train_commute_companion.providers.ns import map_trips
 from train_commute_companion.runtime import Runtime
@@ -167,6 +168,9 @@ class ReplayProvider:
             for x in _pieces(c, q.origin, q.destination)
         )
         return ProviderAnswer(q, conns, now)
+
+    async def train_record(self, train: TrainId) -> TrainRecord:
+        return TrainRecord(())
 
     async def planned_works(self) -> PlannedWorks:
         return PlannedWorks((), "complete")

@@ -4,6 +4,7 @@ budget, look-ahead, transactional reload and the restart reconcile (7.1, 7.11, 7
 here, in store.py, budget.py, providers/ns.py, webhook_send.py, cli.py and replay.py."""
 
 import asyncio
+import functools
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -57,6 +58,14 @@ from train_commute_companion.disruptions import (
     notice_events,
     suppress_disruption_destinations,
     update_disruptions,
+)
+from train_commute_companion.earlier_trains import (
+    MAX_SEARCHES,
+    MAX_TRAINS,
+    Window,
+    earlier_result,
+    first_legs,
+    next_search,
 )
 from train_commute_companion.health import (
     FRESH_FOR,
@@ -195,6 +204,7 @@ from train_commute_companion.providers.base import (
     Provider,
     ProviderAnswer,
     Query,
+    TrainRecord,
 )
 from train_commute_companion.providers.weather import (
     WeatherProvider,
@@ -4237,7 +4247,7 @@ class Runtime:
                 await self._lookahead_direction(p, d, works)
         await self._deliver()
 
-    async def _listing[T: (PlannedWorks, frozenset[str])](
+    async def _listing[T: (PlannedWorks, frozenset[str], TrainRecord)](
         self, ask: Callable[[], Awaitable[T]], who: str
     ) -> T | PollFailure | None:
         """A list from the provider under the shared budget, a rejected key reported as `who`;
@@ -4275,10 +4285,10 @@ class Runtime:
             return Refused(message("trip.settings_pending", language), RefusalKind.RETRY)
         return None
 
-    async def check_trip(self, origin: str, destination: str) -> dict[str, Any] | Refused:
-        """Check upcoming options without changing or notifying about a followed journey."""
-        profiles = self.config.profiles if self.config else ()
-        language = common_language(p.alerts.language for p in profiles)
+    async def _trip_stations(
+        self, origin: str, destination: str, language: MessageLanguage
+    ) -> tuple[str, str, Stations] | Refused:
+        """The shared gate of both trip checks: switch, 30-second limit and station names."""
         if refusal := self._quick_trip_refusal(language):
             return refusal
         tick = monotonic()
@@ -4306,6 +4316,65 @@ class Runtime:
             return Refused(message("trip.station_same", language))
         if refusal := self._quick_trip_refusal(language):
             return refusal
+        return start, end, catalogue
+
+    def _shared_language(self) -> MessageLanguage:
+        return common_language(
+            p.alerts.language for p in (self.config.profiles if self.config else ())
+        )
+
+    async def check_earlier_trains(
+        self, origin: str, destination: str, until: time | None = None
+    ) -> dict[str, Any] | Refused:
+        """What today's trains up to `until` did. Changes and notifies nothing."""
+        language = self._shared_language()
+        stations = await self._trip_stations(origin, destination, language)
+        if isinstance(stations, Refused):
+            return stations
+        start, end, catalogue = stations
+        window = Window.ending(self.now(), until)
+        answers: list[ProviderAnswer] = []
+        at: datetime | None = window.start
+        while at is not None and len(answers) < MAX_SEARCHES:
+            answer = await self._gate.trips(Query(start, end, at), live=False, window_end=None)
+            self._track_key_rejection(
+                answer if isinstance(answer, str) else None, "earlier trains", self.now()
+            )
+            if answer == "auth":
+                return Refused(message("trip.auth", language), RefusalKind.RETRY)
+            if isinstance(answer, str):
+                return Refused(message("trip.unavailable", language), RefusalKind.RETRY)
+            answers.append(answer)
+            at = next_search(answer, window)
+        legs = [leg for leg in first_legs(answers) if window.holds(leg.train.planned_departure)]
+        shown = legs[-MAX_TRAINS:]
+        records: dict[TrainId, TrainRecord] = {}
+        for leg in shown:
+            ask = functools.partial(self._provider.train_record, leg.train)
+            record = await self._listing(ask, "earlier trains")
+            # a train NS did not answer for is shown as unknown, never as one that ran
+            if isinstance(record, TrainRecord):
+                records[leg.train] = record
+        if refusal := self._quick_trip_refusal(language):
+            return refusal
+        return earlier_result(
+            shown,
+            records,
+            start,
+            end,
+            window,
+            catalogue,
+            truncated=at is not None or len(shown) < len(legs),
+            language=language,
+        )
+
+    async def check_trip(self, origin: str, destination: str) -> dict[str, Any] | Refused:
+        """Check upcoming options without changing or notifying about a followed journey."""
+        language = self._shared_language()
+        stations = await self._trip_stations(origin, destination, language)
+        if isinstance(stations, Refused):
+            return stations
+        start, end, catalogue = stations
         query = Query(start, end, self.now().astimezone(TZ))
         answer = await self._gate.trips(query, live=False, window_end=None)
         self._track_key_rejection(

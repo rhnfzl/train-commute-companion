@@ -19,12 +19,14 @@ from train_commute_companion.model import (
     Obligation,
     Signature,
     SignatureLeg,
+    TrainId,
 )
 from train_commute_companion.providers.base import (
     ActiveDisruptions,
     PlannedWorks,
     ProviderAnswer,
     Query,
+    TrainRecord,
 )
 from train_commute_companion.providers.base import Provider as ProviderPort
 from train_commute_companion.runtime import Runtime
@@ -150,6 +152,8 @@ class Provider:
         self.disruptions = ActiveDisruptions((), "complete")
         self.disruption_error: Exception | None = None
         self.window: timedelta | None = None
+        self.records: dict[str, TrainRecord | Exception] = {}
+        self.record_calls: list[str] = []
 
     async def trips(self, q: Query) -> ProviderAnswer:
         self.calls.append(q)
@@ -165,6 +169,13 @@ class Provider:
             t, w = q.at.astimezone(UTC), self.window
             conns = tuple(c for c in conns if t <= c.legs[0].train.planned_departure < t + w)
         return ProviderAnswer(q, conns, self.clock.now())
+
+    async def train_record(self, train: TrainId) -> TrainRecord:
+        self.record_calls.append(train.train_number)
+        got = self.records[train.train_number]
+        if isinstance(got, Exception):
+            raise got
+        return got
 
     async def planned_works(self) -> PlannedWorks:
         self.works_calls += 1
@@ -193,6 +204,9 @@ class StationsProvider:
 
     async def trips(self, q: Query) -> ProviderAnswer:
         return await self.inner.trips(q)
+
+    async def train_record(self, train: TrainId) -> TrainRecord:
+        return await self.inner.train_record(train)
 
     async def planned_works(self) -> PlannedWorks:
         return await self.inner.planned_works()
