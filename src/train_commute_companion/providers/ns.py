@@ -412,7 +412,7 @@ def map_train_record(payload: object, train: TrainId) -> TrainRecord:
     calls = tuple(call for raw in record["stops"] if (call := _train_call(raw)) is not None)
     notes = tuple(
         dict.fromkeys(
-            text.strip().rstrip(".")[:200]
+            " ".join(text.split()).rstrip(".")[:200]
             for note in _objects(record.get("notes"), "notes")
             if isinstance(text := note.get("text"), str) and text.strip()
         )

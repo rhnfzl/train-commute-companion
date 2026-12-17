@@ -316,5 +316,5 @@ async def test_read_only_agent_can_never_change_plans_or_preferences(tmp_path, t
     assert actions.set_policy("desktop", "always")["status"] == "denied"
     for tool in ("change_travel_plan", "change_travel_preference"):
         request = {"tool": tool, "change": {"action": "create"}, "request_id": tool}
-        assert (await dispatch_mcp(app, request, TOKEN))["status"] == "denied"
+        assert (await dispatch_mcp(app, request, TOKEN))["status"] == "read_only"
     assert fake.changes == 0 and not tg.sent

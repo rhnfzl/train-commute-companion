@@ -80,7 +80,7 @@ Use a new `request_id` for each change. Reuse it if you retry that same change. 
 
 Send `/agents` in Telegram to see or change each agent's policy. Plan writes default to **Ask**. On an approval message, **Allow once** approves only that change. **Always allow** also changes the agent's policy for future plan requests. **Deny** rejects this request. To block future writes, set **Deny** in `/agents`. Permitted preference edits still ask for approval. The companion still requires you to resolve a schedule conflict.
 
-For an agent that may only read, also list its name in `TCC_MCP_READ_ONLY_AGENTS` (names separated by commas). The companion then refuses every plan and preference change from it, and `/agents` cannot turn that off. A name that is not in `TCC_MCP_AGENTS` stops the app at startup.
+For an agent that may only read, also list its name in `TCC_MCP_READ_ONLY_AGENTS` (names separated by commas). The companion then answers every plan and preference change from it with the status `read_only`, and `/agents` cannot turn that off. A name that is not in `TCC_MCP_AGENTS` stops the app at startup.
 
 To revoke a token, remove its entry from `TCC_MCP_AGENTS` and recreate the app. The default read-only local relay stays available to users with Docker access.
 

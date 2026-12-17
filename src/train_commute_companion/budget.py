@@ -87,10 +87,18 @@ def _failure(e: ProviderError) -> PollFailure:
 class RequestGate:
     """Every provider request: checked against the budget, counted, timed out, its failure named
     as a `PollFailure` and the budget updated. Each caller reports a rejected key itself: what
-    counts as an outage differs (a poll judges all its requests as one)."""
+    counts as an outage differs (a poll judges all its requests as one).
 
-    def __init__(self, provider: Provider, now: Callable[[], datetime]) -> None:
-        self._provider, self._now = provider, now
+    `live`: the gate of the live polls. A gate for on-demand checks waits while that one backs
+    off, and keeps its own backoff, so an agent's failed question never delays an alert."""
+
+    def __init__(
+        self,
+        provider: Provider,
+        now: Callable[[], datetime],
+        live: "RequestGate | None" = None,
+    ) -> None:
+        self._provider, self._now, self._live = provider, now, live
         self.budget = RequestBudget()
         self.requests = 0  # NS publishes no quota (7.1): counted and logged
 
@@ -105,6 +113,8 @@ class RequestGate:
         """`deadline`: past it even an answer is a timeout. None: `POLL_DEADLINE` from now, and
         whatever came back in that time counts."""
         now = self._now()
+        if self._live is not None and not self._live.budget.allow(now, live=False):
+            return self._live.budget.reason
         if not self.budget.allow(now, live):
             # skipped by the shared backoff: counts toward board health (7.1), and a rejected
             # key still reads as one through its cooldown (7.11)
@@ -170,6 +180,7 @@ class RequestGate:
         self, ask: Callable[[], Awaitable[T]], what: str
     ) -> T | PollFailure | None:
         """A request outside any journey, behind the live ones; None when the budget refuses it."""
-        if not self.budget.allow(self._now(), live=False):
+        gates = (self, self._live) if self._live is not None else (self,)
+        if not all(gate.budget.allow(self._now(), live=False) for gate in gates):
             return None
         return await self._request(ask, what, False, None, None)

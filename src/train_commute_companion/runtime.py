@@ -587,6 +587,7 @@ class Runtime:
         self._clock = clock
         self.known_stations = known_stations
         self._gate = RequestGate(provider, clock.now)
+        self._on_demand = RequestGate(provider, clock.now, self._gate)
         self._next_quick_trip = float("-inf")
         self._checked = CheckedAlternatives(self._gate)
         self._lookahead_slot = asyncio.Lock()
@@ -695,7 +696,7 @@ class Runtime:
 
     @property
     def requests(self) -> int:
-        return self._gate.requests
+        return self._gate.requests + self._on_demand.requests
 
     def now(self) -> datetime:
         return self._clock.now()
@@ -847,7 +848,7 @@ class Runtime:
         if cached_answer is not None:
             answer = cached_answer
         else:
-            answer = await self._gate.trips(
+            answer = await self._on_demand.trips(
                 query, live=False, window_end=None, deadline=to_utc(now) + timedelta(seconds=15)
             )
             if self.state.travel_plans.get(plan_id) != plan:
@@ -4249,7 +4250,7 @@ class Runtime:
                 await self._lookahead_direction(p, d, works)
         await self._deliver()
 
-    async def _listing[T: (PlannedWorks, frozenset[str], TrainRecord)](
+    async def _listing[T: (PlannedWorks, frozenset[str])](
         self, ask: Callable[[], Awaitable[T]], who: str
     ) -> T | PollFailure | None:
         """A list from the provider under the shared budget, a rejected key reported as `who`;
@@ -4344,7 +4345,7 @@ class Runtime:
                 at: datetime | None = window.start
                 while at is not None and len(answers) < MAX_SEARCHES:
                     query = Query(start, end, at)
-                    answer = await self._gate.trips(query, live=False, window_end=None)
+                    answer = await self._on_demand.trips(query, live=False, window_end=None)
                     self._track_key_rejection(
                         answer if isinstance(answer, str) else None, "earlier trains", self.now()
                     )
@@ -4359,7 +4360,7 @@ class Runtime:
                 truncated = at is not None or len(shown) < len(legs)
                 for leg in shown:
                     ask = functools.partial(self._provider.train_record, leg.train)
-                    record = await self._listing(ask, "earlier trains")
+                    record = await self._on_demand.listing(ask, "earlier trains")
                     if isinstance(record, TrainRecord):
                         records[leg.train] = record
         except TimeoutError:
@@ -4391,7 +4392,7 @@ class Runtime:
             return stations
         start, end, catalogue = stations
         query = Query(start, end, self.now().astimezone(TZ))
-        answer = await self._gate.trips(query, live=False, window_end=None)
+        answer = await self._on_demand.trips(query, live=False, window_end=None)
         self._track_key_rejection(
             answer if isinstance(answer, str) else None, "quick trip", self.now()
         )

@@ -267,3 +267,20 @@ async def test_failing_record_endpoint_never_pauses_the_live_polls(status):
         assert await gate.listing(lambda: provider.train_record(TRAIN), "x") == "provider"
         assert gate.budget.allow(at("09:00"), live=True)
         assert gate.budget.phase(at("09:00")) is BudgetPhase.OPEN
+
+
+@pytest.mark.parametrize("error", [RateLimited(), ServerError("x"), AuthError("x")])
+async def test_failed_question_never_holds_back_a_live_poll(tmp_path, error):
+    rig = await rig_at(tmp_path, "09:00", [leg("08:00", "08:30", "1")])
+    rig.provider.error = lambda _: error
+    assert isinstance(await rig.rt.check_earlier_trains("AAA", "UT"), Refused)
+    assert rig.rt._gate.budget.allow(rig.clock.now(), live=False)
+    assert not rig.rt._on_demand.budget.allow(rig.clock.now(), live=False)
+
+
+async def test_question_waits_while_the_live_polls_back_off(tmp_path):
+    rig = await rig_at(tmp_path, "09:00", [leg("08:00", "08:30", "1")])
+    rig.rt._gate.budget = rig.rt._gate.budget.on_result(RateLimited(), rig.clock.now(), None)
+    calls = len(rig.provider.calls)
+    assert isinstance(await rig.rt.check_earlier_trains("AAA", "UT"), Refused)
+    assert len(rig.provider.calls) == calls

@@ -247,6 +247,9 @@ class TravelActions:
             r"[a-zA-Z0-9._:-]{1,96}", request_id
         ):
             return result("invalid", "Use a request ID of 1 to 96 letters, numbers or . _ : -")
+        if agent.key in self._read_only and tool != "get_travel_change":
+            # its own status: a client can tell this lock from the Deny a tap can undo
+            return result("read_only", f"{agent.name} may read plans and can never change them.")
         key = hashlib.sha256(f"{agent.key}:{request_id}".encode()).hexdigest()[:48]
         self._prune()
         submitted = request.get("change")
