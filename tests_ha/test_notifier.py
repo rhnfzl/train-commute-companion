@@ -174,6 +174,21 @@ async def test_changed_relay_signature_is_a_failed_push(hass, monkeypatch, caplo
     assert "push via notify.mobile_app_phone failed" in caplog.text
 
 
+async def test_relay_gets_the_registration_home_assistant_2026_12_asks_for(
+    hass, monkeypatch, phone
+):
+    calls = []
+
+    async def send_message(session, device_name, registration, data):
+        calls.append((device_name, registration["webhook_id"], data["message"]))
+
+    monkeypatch.setattr("homeassistant.components.mobile_app.notify._send_message", send_message)
+    payload = notify_payload(Severity.LOUD, "x")
+    assert await notifier_mod.async_push(hass, "mobile_app_phone", payload) is True
+    entry = hass.data["mobile_app"]["config_entries"]["hook1"]
+    assert calls == [(entry.title, "hook1", "x")]
+
+
 @pytest.mark.parametrize(
     "data",
     [
