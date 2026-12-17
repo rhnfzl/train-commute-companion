@@ -692,13 +692,17 @@ class Bot:
         return Outcome("Local commute statistics and their queued notes were deleted.", done=True)
 
     def _agent_access(self) -> TravelReply:
-        policies = self.travel_actions.policies()
+        actions = self.travel_actions
+        policies = actions.policies()
         if not policies:
             return TravelReply("There are no registered agents.")
         text = "Plan change access\n" + "\n".join(
-            f"{agent}: {POLICY_LABELS[policy]}" for agent, policy in policies.items()
+            f"{agent}: "
+            + ("Read only (settings)" if actions.read_only(agent) else POLICY_LABELS[policy])
+            for agent, policy in policies.items()
         )
-        return TravelReply(text, buttons(*[[(agent, f"ag|{agent}")] for agent in policies]))
+        choices = [[(a, f"ag|{a}")] for a in policies if not actions.read_only(a)]
+        return TravelReply(text, buttons(*choices) if choices else None)
 
     async def prompt_travel_approval(self, text: str, approval_id: str) -> bool:
         rows = [[("Allow once", f"ta|{approval_id}|once"), ("Deny", f"ta|{approval_id}|deny")]]

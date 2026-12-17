@@ -39,6 +39,8 @@ from train_commute_companion.providers.base import (
     Query,
     RateLimited,
     ServerError,
+    TrainCall,
+    TrainRecord,
 )
 from train_commute_companion.providers.ns_vehicle import (
     BASE_URL as VEHICLE_BASE_URL,
@@ -368,6 +370,55 @@ def map_trips(payload: object, q: Query, fetched_at: datetime) -> ProviderAnswer
             )
         )
     return ProviderAnswer(q, tuple(conns), fetched_at)
+
+
+def _count(stock: object, field: str) -> int | None:
+    value = stock.get(field) if isinstance(stock, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _train_call(raw: object) -> TrainCall | None:
+    stop = raw.get("stop") if isinstance(raw, dict) else None
+    if not isinstance(raw, dict) or not isinstance(stop, dict) or raw.get("status") == "PASSING":
+        return None
+    uic = _number(stop.get("uicCode"))
+    if uic is None:
+        return None
+    departure, arrival = (
+        next((x for x in _objects(raw.get(side), side) if isinstance(x, dict)), {})
+        for side in ("departures", "arrivals")
+    )
+    actual, planned = raw.get("actualStock"), raw.get("plannedStock")
+    return TrainCall(
+        uic=uic,
+        planned_departure=_dt(departure.get("plannedTime")),
+        planned_arrival=_dt(arrival.get("plannedTime")),
+        departed=_dt(departure.get("actualTime")),
+        departure_cancelled=departure.get("cancelled") is True,
+        arrival_cancelled=arrival.get("cancelled") is True,
+        crowd_forecast=_crowd_forecast(departure.get("crowdForecast")),
+        carriages=_count(actual, "numberOfParts"),
+        seats=_count(actual, "numberOfSeats"),
+        planned_seats=_count(planned, "numberOfSeats"),
+    )
+
+
+def map_train_record(payload: object, train: TrainId) -> TrainRecord:
+    record = payload.get("payload") if isinstance(payload, dict) else None
+    if not isinstance(record, dict) or not isinstance(record.get("stops"), list):
+        raise MalformedAnswer("train record has no stops")
+    numbers = record.get("productNumbers")
+    if isinstance(numbers, list) and numbers and train.train_number not in map(str, numbers):
+        raise MalformedAnswer("train record is for another train")
+    calls = tuple(call for raw in record["stops"] if (call := _train_call(raw)) is not None)
+    notes = tuple(
+        dict.fromkeys(
+            " ".join(text.split()).rstrip(".")[:200]
+            for note in _objects(record.get("notes"), "notes")
+            if isinstance(text := note.get("text"), str) and text.strip()
+        )
+    )
+    return TrainRecord(calls, notes[:3])
 
 
 def _items(payload: object) -> list[Any] | None:
@@ -783,6 +834,19 @@ class NsProvider:
             if s in self._station_codes
         }
         return _query_station_ids(answer, ids) if ids else answer
+
+    async def train_record(self, train: TrainId) -> TrainRecord:
+        params = {
+            "train": train.train_number,
+            "dateTime": train.planned_departure.isoformat(timespec="seconds"),
+        }
+        try:
+            payload = await self._get("/v2/journey", params)
+        except (AuthError, ServerError):
+            # A look-back must never pause the live polls or mark the key rejected over this one
+            # endpoint. A rate limit stays shared: it is for the key.
+            raise ProviderError("NS train record is unavailable") from None
+        return map_train_record(payload, train)
 
     async def planned_works(self) -> PlannedWorks:
         # request failures raise (429/5xx feed shared backoff, 7.1); the caller treats them as unknown

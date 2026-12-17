@@ -19,7 +19,7 @@ from tcc_app.web import start_readout
 from test_travel_actions import TOKEN, Plans
 
 from train_commute_companion.messages import Refused
-from train_commute_companion.providers.base import ProviderError
+from train_commute_companion.providers.base import ProviderError, TrainRecord
 
 
 async def test_mcp_change_applies_only_after_private_telegram_approval(tmp_path, tg, sock):
@@ -262,3 +262,65 @@ async def test_private_telegram_can_plan_through_a_configured_language_service(t
     finally:
         await app.bot.close()
         await app.follower.close()
+
+
+async def test_earlier_trains_need_a_token_and_a_valid_time(tmp_path, tg, sock):
+    clock = TickClock(at("09:00"))
+    provider = Provider(clock, [make_connection([make_leg("AAA", "UT", "08:12", "08:40")])])
+    provider.records = {"1234": TrainRecord(())}
+    app = make_app(
+        tmp_path, tg, clock, StationsProvider(provider, CODES), mcp_agents={"desktop": TOKEN}
+    )
+    await app.rt.start()
+    args = {"origin": "AAA", "destination": "UT"}
+    request = {"tool": "check_earlier_trains", **args}
+    assert (await dispatch_mcp(app, request, "wrong"))["status"] == "denied"
+    calls = len(provider.calls)
+    for bad in ("8:99", 8, ""):
+        assert (await dispatch_mcp(app, {**request, "until": bad}, TOKEN))["status"] == "invalid"
+    assert len(provider.calls) == calls
+
+    server = await start_readout(
+        sock, mcp_answer(app), actions=lambda req, token: dispatch_mcp(app, req, token)
+    )
+    async with server, Client(mcp_build(sock, token=TOKEN)) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        assert tools["check_earlier_trains"].annotations.read_only_hint
+        reply = await client.call_tool("check_earlier_trains", {**args, "until": "08:30"})
+    assert reply.structured_content["trains"][0]["outcome"] == "unknown"
+
+
+async def test_read_only_agent_can_never_change_plans_or_preferences(tmp_path, tg):
+    env = {
+        "NS_API_KEY": "unused",
+        "TELEGRAM_BOT_TOKEN": BOT_TOKEN,
+        "TCC_STATE_DIR": str(tmp_path),
+        "TCC_MCP_AGENTS": '{"desktop":"' + TOKEN + '"}',
+    }
+    assert Settings.from_env(env).mcp_read_only == frozenset()
+    assert Settings.from_env({**env, "TCC_MCP_READ_ONLY_AGENTS": "desktop"}).mcp_read_only == {
+        "desktop"
+    }
+    with pytest.raises(ValueError, match="READ_ONLY"):
+        Settings.from_env({**env, "TCC_MCP_READ_ONLY_AGENTS": "dekstop"})
+
+    app = make_app(
+        tmp_path,
+        tg,
+        TickClock(at("06:00")),
+        mcp_agents={"desktop": TOKEN},
+        mcp_read_only=frozenset({"desktop"}),
+    )
+    actions = app.bot.travel_actions
+    actions.rt = fake = Plans()
+    assert actions.set_policy("desktop", "always")["status"] == "denied"
+    for tool in ("change_travel_plan", "change_travel_preference"):
+        request = {"tool": tool, "change": {"action": "create"}, "request_id": tool}
+        assert (await dispatch_mcp(app, request, TOKEN))["status"] == "read_only"
+    assert fake.changes == 0 and not tg.sent
+    app.bot.state.confirmed_for = f"{BOT_TOKEN.split(':', 1)[0]}:{CHAT}"
+    await app.bot.handle(msg(app, "/agents"))
+    shown = tg.sent[-1]
+    assert "desktop: Read only" in shown["text"] and "ag|desktop" not in json.dumps(shown)
+    app.bot = None
+    assert (await dispatch_mcp(app, request, TOKEN))["status"] == "read_only"

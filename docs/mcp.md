@@ -69,6 +69,7 @@ This is the command for the MCP client to start. With the Claude Desktop example
 
 - `list_travel_plans()` returns the regular commute profiles in `profiles` and the flexible trips in `plans`. Both come from the companion that the agent connects to.
 - `check_trip(origin, destination)` checks up to three upcoming train trips between any two NS stations. Use station names or codes. It returns the check time, scheduled and reported times, and platforms when known. It shares the 30-second limit and `alerts.quick_trip` switch with Telegram and Home Assistant. It leaves saved trips and preferences unchanged.
+- `check_earlier_trains(origin, destination, until)` looks back at today's trains between two NS stations. For each train it returns the scheduled and real departure time, if it was cancelled or cut short, the number of carriages and seats, NS's crowd forecast and NS's note. `until` is the last scheduled departure to include (HH:MM, default now). It covers the 90 minutes before that and lists at most six trains. NS keeps these details for the current day only. `unknown` means NS's record is incomplete. On a route with a change it lists only the first train. It shares the limit and switch of `check_trip`.
 - `get_next_connections(plan_id, direction, date)` checks departures for an approved flexible trip. Use the outbound trip date for either direction. The return uses its saved day offset. Leave out the date to check the next scheduled trip within 30 days. The result includes when the NS data was fetched and whether it came from a recent check or a new request.
 - `change_travel_plan(change, request_id)` proposes a create, edit, cancel or undo.
 - `get_travel_change(request_id)` checks a plan or preference change.
@@ -78,6 +79,8 @@ This is the command for the MCP client to start. With the Claude Desktop example
 Use a new `request_id` for each change. Reuse it if you retry that same change. A conflict response asks you to resolve the overlap. A pending response means Telegram approval is still needed. Success means the companion has saved the change.
 
 Send `/agents` in Telegram to see or change each agent's policy. Plan writes default to **Ask**. On an approval message, **Allow once** approves only that change. **Always allow** also changes the agent's policy for future plan requests. **Deny** rejects this request. To block future writes, set **Deny** in `/agents`. Permitted preference edits still ask for approval. The companion still requires you to resolve a schedule conflict.
+
+For an agent that may only read, also list its name in `TCC_MCP_READ_ONLY_AGENTS` (names separated by commas). The companion then answers every plan and preference change from it with the status `read_only`, and `/agents` cannot turn that off. A name that is not in `TCC_MCP_AGENTS` stops the app at startup.
 
 To revoke a token, remove its entry from `TCC_MCP_AGENTS` and recreate the app. The default read-only local relay stays available to users with Docker access.
 

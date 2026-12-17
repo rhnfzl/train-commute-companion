@@ -122,6 +122,7 @@ class Settings:
     home_assistant_token: str | None = field(default=None, repr=False)
     home_assistant_delivery: HaDeliverySettings | None = None
     home_assistant_listener: HaListenerSettings | None = None
+    mcp_read_only: frozenset[str] = frozenset()
 
     @staticmethod
     def from_env(env: Mapping[str, str]) -> "Settings":
@@ -151,6 +152,9 @@ class Settings:
             webhook_token = _optional(env, "TCC_WEBHOOK_TOKEN") or ""
         owntracks_secret = _optional(env, "OWNTRACKS_SECRET")
         agents = agent_tokens(env.get("TCC_MCP_AGENTS", ""))
+        read_only = frozenset(env.get("TCC_MCP_READ_ONLY_AGENTS", "").replace(",", " ").split())
+        if not read_only <= agents.keys():  # a typo must never leave an agent able to change plans
+            raise ValueError("TCC_MCP_READ_ONLY_AGENTS must list names from TCC_MCP_AGENTS")
         ha_token = _optional(env, "TCC_HOME_ASSISTANT_TOKEN")
         if ha_token is not None and not re.fullmatch(r"[0-9a-f]{64}", ha_token):
             raise ValueError("TCC_HOME_ASSISTANT_TOKEN must contain 64 lowercase hex characters")
@@ -200,6 +204,7 @@ class Settings:
             ha_token,
             delivery_settings(env, ha_token),
             ha_listener,
+            mcp_read_only=read_only,
         )
 
 
@@ -389,6 +394,7 @@ def build(
         s.state_dir / "travel-agent-access.json",
         preferences,
         language_identity=language_identity,
+        read_only=s.mcp_read_only,
     )
     bot = (
         Bot(
@@ -422,13 +428,21 @@ def mcp_answer(app: App) -> Callable[[object], dict[str, Any]]:
 async def dispatch_mcp(app: App, request: dict[str, Any], token: str | None) -> dict[str, Any]:
     tool = request.get("tool")
     actions = app.travel_actions
-    if tool == "check_trip":
+    if tool in ("check_trip", "check_earlier_trains"):
         if actions is None or actions.agent(token) is None:
             return {"status": "denied", "text": "Use a named agent token to check a train trip."}
         origin, destination = request.get("origin"), request.get("destination")
         if not isinstance(origin, str) or not isinstance(destination, str):
             return {"status": "invalid", "text": "Enter two station names or NS codes."}
-        result = await app.rt.check_trip(origin, destination)
+        if tool == "check_trip":
+            result = await app.rt.check_trip(origin, destination)
+        else:
+            until = request.get("until")
+            try:
+                last = None if until is None else datetime.strptime(until, "%H:%M").time()
+            except (TypeError, ValueError):
+                return {"status": "invalid", "text": "Use a time as HH:MM."}
+            result = await app.rt.check_earlier_trains(origin, destination, last)
         if isinstance(result, Refused):
             return {"status": result.kind.name.lower(), "text": result.text}
         return result
@@ -450,6 +464,8 @@ async def dispatch_mcp(app: App, request: dict[str, Any], token: str | None) -> 
                 return await travel_connections_tool(app.rt, request)
     if tool in ("get_status", "get_next_connections", "get_works_ahead"):
         return mcp_answer(app)(request)
+    if actions is not None and (locked := actions.refuse_read_only(request, token)) is not None:
+        return locked
     if app.bot is None:
         return {"status": "denied", "text": "Connect Telegram to manage travel plans."}
     return await app.bot.travel_actions.dispatch(request, token, app.bot.prompt_travel_approval)

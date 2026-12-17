@@ -114,6 +114,7 @@ class TravelActions:
         preferences: TravelPreferences | None = None,
         *,
         language_identity: str | None = None,
+        read_only: frozenset[str] = frozenset(),
     ) -> None:
         self.rt = rt
         self.preferences = preferences
@@ -126,6 +127,7 @@ class TravelActions:
             if language_identity is not None
             else None
         )
+        self._read_only = {agent.key for name, agent in self._agents.items() if name in read_only}
         self._path = path
         self._safe = True
         self._policies: dict[str, str] = {}
@@ -157,8 +159,28 @@ class TravelActions:
             None,
         )
 
+    def read_only(self, name: str) -> bool:
+        """Locked by the settings, which no choice in Telegram can change."""
+        agent = self._agents.get(name)
+        return agent is not None and agent.key in self._read_only
+
+    def refuse_read_only(
+        self, request: Mapping[str, Any], token: str | None
+    ) -> dict[str, Any] | None:
+        agent = self.agent(token)
+        if (
+            agent is None
+            or not self.read_only(agent.name)
+            or request.get("tool") not in ("change_travel_plan", "change_travel_preference")
+        ):
+            return None
+        # its own status: a client can tell this lock from the Deny a tap can undo
+        return result("read_only", f"{agent.name} may read plans and can never change them.")
+
     def policy(self, agent: Agent) -> str:
-        return self._policies.get(agent.key, "ask") if self._safe else "deny"
+        if not self._safe or agent.key in self._read_only:
+            return "deny"
+        return self._policies.get(agent.key, "ask")
 
     def language_policy(self) -> str:
         return self.policy(self._language) if self._language else "ask"
@@ -173,12 +195,14 @@ class TravelActions:
         agent = self._language if name == LANGUAGE_SOURCE else self._agents.get(name)
         if agent is None or policy not in POLICY_LABELS:
             return result("invalid", "Unknown agent or permission.")
+        if agent.key in self._read_only:
+            return result("denied", f"{name} is read-only in the companion's settings.")
         if not self._safe:
             return result("retry", "Repair the agent permissions file before changing access.")
         sources = list(self._agents.values())
         if self._language:
             sources.append(self._language)
-        candidate = {current.key: self.policy(current) for current in sources}
+        candidate = {a.key: self._policies.get(a.key, "ask") for a in sources}
         candidate[agent.key] = policy
         if not save_private_json(self._path, candidate):
             return result("retry", "Permission was not saved. Try again.")
@@ -226,6 +250,8 @@ class TravelActions:
         agent = self.agent(token)
         if agent is None:
             return result("denied", "Connect a registered agent to use travel plan tools.")
+        if (locked := self.refuse_read_only(request, token)) is not None:
+            return locked
         tool = request.get("tool")
         if tool == "list_travel_plans":
             return self.rt.list_travel_plans()
