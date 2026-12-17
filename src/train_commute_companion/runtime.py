@@ -60,6 +60,7 @@ from train_commute_companion.disruptions import (
     update_disruptions,
 )
 from train_commute_companion.earlier_trains import (
+    DEADLINE_S,
     MAX_SEARCHES,
     MAX_TRAINS,
     Window,
@@ -157,6 +158,7 @@ from train_commute_companion.model import (
     DirectionState,
     EventKind,
     Leaving,
+    Leg,
     LegKind,
     LegState,
     LocationSettings,
@@ -4334,37 +4336,50 @@ class Runtime:
         start, end, catalogue = stations
         window = Window.ending(self.now(), until)
         answers: list[ProviderAnswer] = []
-        at: datetime | None = window.start
-        while at is not None and len(answers) < MAX_SEARCHES:
-            answer = await self._gate.trips(Query(start, end, at), live=False, window_end=None)
-            self._track_key_rejection(
-                answer if isinstance(answer, str) else None, "earlier trains", self.now()
-            )
-            if answer == "auth":
-                return Refused(message("trip.auth", language), RefusalKind.RETRY)
-            if isinstance(answer, str):
-                return Refused(message("trip.unavailable", language), RefusalKind.RETRY)
-            answers.append(answer)
-            at = next_search(answer, window)
-        legs = [leg for leg in first_legs(answers) if window.holds(leg.train.planned_departure)]
-        shown = legs[-MAX_TRAINS:]
         records: dict[TrainId, TrainRecord] = {}
-        for leg in shown:
-            ask = functools.partial(self._provider.train_record, leg.train)
-            record = await self._listing(ask, "earlier trains")
-            # a train NS did not answer for is shown as unknown, never as one that ran
-            if isinstance(record, TrainRecord):
-                records[leg.train] = record
+        shown: list[Leg] = []
+        truncated = False
+        try:
+            async with asyncio.timeout(DEADLINE_S):
+                at: datetime | None = window.start
+                while at is not None and len(answers) < MAX_SEARCHES:
+                    query = Query(start, end, at)
+                    answer = await self._gate.trips(query, live=False, window_end=None)
+                    self._track_key_rejection(
+                        answer if isinstance(answer, str) else None, "earlier trains", self.now()
+                    )
+                    if answer == "auth":
+                        return Refused(message("trip.auth", language), RefusalKind.RETRY)
+                    if isinstance(answer, str):
+                        return Refused(message("trip.unavailable", language), RefusalKind.RETRY)
+                    answers.append(answer)
+                    at = next_search(answer, window)
+                legs = [x for x in first_legs(answers) if window.holds(x.train.planned_departure)]
+                shown = legs[-MAX_TRAINS:]
+                truncated = at is not None or len(shown) < len(legs)
+                for leg in shown:
+                    ask = functools.partial(self._provider.train_record, leg.train)
+                    record = await self._listing(ask, "earlier trains")
+                    if isinstance(record, TrainRecord):
+                        records[leg.train] = record
+        except TimeoutError:
+            if not shown:
+                return Refused(message("trip.unavailable", language), RefusalKind.RETRY)
+            # a train without a record is shown as unknown, never as one that ran
         if refusal := self._quick_trip_refusal(language):
             return refusal
+        now = self.now()
+        if now.astimezone(TZ).date() != window.until.date():  # past midnight the records are gone
+            return Refused(message("trip.unavailable", language), RefusalKind.RETRY)
         return earlier_result(
             shown,
             records,
             start,
             end,
             window,
+            now,
             catalogue,
-            truncated=at is not None or len(shown) < len(legs),
+            truncated=truncated,
             language=language,
         )
 

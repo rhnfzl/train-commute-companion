@@ -148,6 +148,7 @@ class TrainCall:
     """One stop in a train's own record, as far as NS reported it."""
 
     uic: str
+    planned_departure: datetime | None = None
     departed: datetime | None = None  # reported only, never the schedule
     departure_cancelled: bool = False
     arrival_cancelled: bool = False

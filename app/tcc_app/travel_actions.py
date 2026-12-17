@@ -184,7 +184,7 @@ class TravelActions:
         sources = list(self._agents.values())
         if self._language:
             sources.append(self._language)
-        candidate = {current.key: self.policy(current) for current in sources}
+        candidate = {a.key: self._policies.get(a.key, "ask") for a in sources}
         candidate[agent.key] = policy
         if not save_private_json(self._path, candidate):
             return result("retry", "Permission was not saved. Try again.")

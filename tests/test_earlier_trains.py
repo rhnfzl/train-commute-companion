@@ -1,10 +1,14 @@
 from dataclasses import replace
-from datetime import time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
+import httpx
 import pytest
 from builders import make_connection, make_leg
 from runtime_rig import DAY, Rig, at
 
+from train_commute_companion.budget import BudgetPhase, RequestGate
+from train_commute_companion.calendar import TZ
+from train_commute_companion.earlier_trains import Window, _calls, _outcome
 from train_commute_companion.messages import RefusalKind, Refused
 from train_commute_companion.model import Stations, TrainId
 from train_commute_companion.providers.base import (
@@ -15,7 +19,7 @@ from train_commute_companion.providers.base import (
     TrainCall,
     TrainRecord,
 )
-from train_commute_companion.providers.ns import map_train_record
+from train_commute_companion.providers.ns import NsProvider, map_train_record
 
 CATALOGUE = Stations({"AAA": ("Alpha Central",), "UT": ("Utrecht Centraal",), "RTD": ()})
 TRAIN = TrainId(DAY, "3611", at("06:41"))
@@ -34,8 +38,8 @@ def leg(dep, arr, number, **kw):
     )
 
 
-def record(departed=None, *, notes=(), arrival_cancelled=False, **board):
-    out = TrainCall("1", at(departed) if departed else None, **board)
+def record(scheduled, departed=None, *, notes=(), arrival_cancelled=False, **board):
+    out = TrainCall("1", at(scheduled), at(departed) if departed else None, **board)
     return TrainRecord((out, TrainCall("2", arrival_cancelled=arrival_cancelled)), notes)
 
 
@@ -63,10 +67,10 @@ async def test_trains_own_record_decides_what_happened(tmp_path):
     )
     size = {"carriages": 4, "seats": 374}
     rig.provider.records = {
-        "2": record(departure_cancelled=True, notes=("Does not run past Utrecht",)),
-        "3": record("07:12", arrival_cancelled=True),
-        "4": record(),
-        "5": record("07:26", crowd_forecast="medium", planned_seats=748, **size),
+        "2": record("07:00", departure_cancelled=True, notes=("Does not run past Utrecht",)),
+        "3": record("07:10", "07:12", arrival_cancelled=True),
+        "4": record("07:20"),
+        "5": record("07:25", "07:26", crowd_forecast="medium", planned_seats=748, **size),
     }
     before = rig.rt.state, rig.store.writes
 
@@ -84,14 +88,14 @@ async def test_trains_own_record_decides_what_happened(tmp_path):
     assert (last["carriages"], last["seats"], last["crowd_forecast"]) == (4, 374, "medium")
     text = result["text"]
     assert "Does not run past Utrecht" in text and "unknown if it ran" in text
-    assert "4 carriages, 374 seats. Shorter than planned (748 seats)." in text
+    assert "4 carriages. 374 seats. Shorter than planned (748 seats)." in text
     assert (rig.rt.state, rig.store.writes) == before
 
 
 @pytest.mark.parametrize("error", [ServerError("x"), RateLimited(), MalformedAnswer("x")])
 async def test_failed_record_is_unknown_never_ran(tmp_path, error):
     rig = await rig_at(tmp_path, "09:00", [leg("08:00", "08:30", "1"), leg("08:20", "08:50", "2")])
-    rig.provider.records = {"1": error, "2": record("08:20")}
+    rig.provider.records = {"1": error, "2": record("08:20", "08:20")}
 
     result = await rig.rt.check_earlier_trains("AAA", "UT")
 
@@ -111,7 +115,7 @@ async def test_look_back_stays_inside_today_and_never_passes_now(tmp_path):
             leg("00:45", "01:15", "2", day=DAY - timedelta(days=1)),
         ],
     )
-    rig.provider.records = {"1": record("00:21")}
+    rig.provider.records = {"1": record("00:20")}
 
     result = await rig.rt.check_earlier_trains("AAA", "UT", time(23, 0))
 
@@ -124,13 +128,13 @@ async def test_keeps_searching_until_the_window_ends_and_says_what_it_left_out(t
     minutes = [f"07:{m:02}" for m in range(30, 60, 5)] + [f"08:{m:02}" for m in range(0, 60, 5)]
     legs = [leg(dep, "09:30", str(i)) for i, dep in enumerate(minutes)]
     rig = await rig_at(tmp_path, "09:00", legs)
-    rig.provider.records = {str(i): record(dep) for i, dep in enumerate(minutes)}
+    rig.provider.records = {str(i): record(dep, dep) for i, dep in enumerate(minutes)}
     rig.provider.window = (at("08:00") - at("07:30")) * 1.01
 
     result = await rig.rt.check_earlier_trains("AAA", "UT")
 
     assert isinstance(result, dict)
-    assert len(rig.provider.calls) == 3
+    assert len(rig.provider.calls) == 4
     assert [t["scheduled"] for t in result["trains"]] == minutes[-6:]
     assert result["truncated"] and "Not every train" in result["text"]
 
@@ -188,3 +192,78 @@ def test_ns_journey_maps_cancelled_calls_notes_and_length():
 def test_ns_journey_refuses_an_unreadable_or_other_train(payload):
     with pytest.raises(MalformedAnswer):
         map_train_record(payload, TRAIN)
+
+
+def outcome(*calls, now="09:00"):
+    """The outcome of the 08:12 from the boarding station, given its record."""
+    board, alight = _calls(leg("08:12", "08:40", "42"), TrainRecord(calls), at(now))
+    return _outcome(board, alight)
+
+
+def test_only_this_visit_on_this_day_proves_that_the_train_ran():
+    ran, there = TrainCall("1", at("08:12"), at("08:13")), TrainCall("2")
+    assert outcome(ran, there) == "ran"
+    cancelled = TrainCall("1", at("08:12"), departure_cancelled=True)
+    assert outcome(cancelled, TrainCall("1", at("08:58"), at("08:58")), there) == "cancelled"
+    tomorrow = timedelta(days=1)
+    assert (
+        outcome(TrainCall("1", at("08:12") + tomorrow, at("08:13") + tomorrow), there) == "unknown"
+    )
+    assert outcome(ran, there, now="08:12") == "unknown"  # still an estimate
+    assert outcome(ran) == outcome(there, ran) == "unknown"  # no later call at the destination
+
+
+@pytest.mark.parametrize(
+    ("now", "until", "end"),
+    [
+        (datetime(2026, 10, 25, 4, 0, tzinfo=TZ), time(2, 50), "01:50Z"),
+        (datetime(2026, 10, 25, 2, 55, tzinfo=TZ), time(2, 50), "00:50Z"),
+        (datetime(2026, 3, 29, 5, 0, tzinfo=TZ), time(2, 30), "01:30Z"),
+    ],
+)
+def test_window_around_a_clock_change(now, until, end):
+    window = Window.ending(now, until)
+    assert f"{window.until.astimezone(UTC):%H:%M}Z" == end
+    assert window.until.astimezone(UTC) - window.start.astimezone(UTC) <= timedelta(minutes=90)
+
+
+def test_last_minute_of_the_window_counts():
+    window = Window.ending(at("09:00"), time(8, 12))
+    assert window.holds(at("08:12") + timedelta(seconds=30))
+    assert not window.holds(at("08:13"))
+
+
+async def test_trains_that_share_a_minute_survive_paging(tmp_path):
+    legs = [leg("07:30", "08:30", "1"), leg("08:00", "09:00", "2"), leg("08:00", "09:10", "3")]
+    rig = await rig_at(tmp_path, "09:00", legs)
+    real = rig.provider.trips
+
+    async def one_page(q):  # two trips per page
+        got = await real(q)
+        later = [c for c in got.connections if c.legs[0].train.planned_departure >= q.at]
+        return replace(got, connections=tuple(later[:2]))
+
+    rig.provider.trips = one_page
+    rig.provider.records = {x.train.train_number: TrainRecord(()) for x in legs}
+    result = await rig.rt.check_earlier_trains("AAA", "UT")
+    assert isinstance(result, dict)
+    assert [t["train_number"] for t in result["trains"]] == ["1", "2", "3"]
+
+
+async def test_midnight_during_the_check_gives_no_stale_answer(tmp_path):
+    rig = await rig_at(tmp_path, "23:59", [])
+    rig.provider.hook = lambda _: rig.clock.jump(2)
+    result = await rig.rt.check_earlier_trains("AAA", "UT")
+    assert isinstance(result, Refused) and result.kind is RefusalKind.RETRY
+
+
+@pytest.mark.parametrize("status", [401, 403, 500, 503])
+async def test_failing_record_endpoint_never_pauses_the_live_polls(status):
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(status))
+    ) as client:
+        provider = NsProvider("mock-key", client, lambda: at("09:00"))
+        gate = RequestGate(provider, lambda: at("09:00"))
+        assert await gate.listing(lambda: provider.train_record(TRAIN), "x") == "provider"
+        assert gate.budget.allow(at("09:00"), live=True)
+        assert gate.budget.phase(at("09:00")) is BudgetPhase.OPEN

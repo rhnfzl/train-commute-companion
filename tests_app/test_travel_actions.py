@@ -166,3 +166,17 @@ async def test_always_plan_access_cannot_auto_approve_overlap_or_memory(tmp_path
     assert preferences.list()["preferences"] == []
     assert actions.decide(prompts[-1][1], "once")["status"] == "saved"
     assert preferences.list()["preferences"][0]["arrival_by"] == "09:00"
+
+
+def test_read_only_lock_keeps_the_saved_choice_of_every_agent(tmp_path):
+    from tcc_app.travel_actions import TravelActions
+
+    agents, path = {"office": TOKEN, "other": OTHER}, tmp_path / "access.json"
+    TravelActions(Plans(), agents, path).set_policy("office", "always")
+    locked = TravelActions(Plans(), agents, path, read_only=frozenset({"office"}))
+    assert locked.policies()["office"] == "deny"
+    assert locked.set_policy("other", "always")["status"] == "saved"
+    assert TravelActions(Plans(), agents, path).policies() == {
+        "office": "always",
+        "other": "always",
+    }

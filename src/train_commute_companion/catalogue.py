@@ -581,16 +581,14 @@ _MESSAGES = {
         "vertrokken om {time} maar kwam niet tot die halte",
     ),
     "earlier.unknown": (
-        "NS reports no departure, so it is unknown if it ran",
-        "NS meldt geen vertrek, dus het is onbekend of deze trein reed",
+        "the NS record is incomplete, so it is unknown if it ran",
+        "de gegevens van NS zijn niet compleet, dus het is onbekend of deze trein reed",
     ),
-    "earlier.length": (
-        " {carriages} carriages, {seats} seats.",
-        " {carriages} bakken, {seats} zitplaatsen.",
-    ),
+    "earlier.carriages": (" {count} carriages.", " {count} bakken."),
+    "earlier.seats": (" {count} seats.", " {count} zitplaatsen."),
     "earlier.shorter": (
-        " Shorter than planned ({seats} seats).",
-        " Korter dan gepland ({seats} zitplaatsen).",
+        " Shorter than planned ({count} seats).",
+        " Korter dan gepland ({count} zitplaatsen).",
     ),
     "earlier.none": (
         "NS returned no trains for this route in that period.",

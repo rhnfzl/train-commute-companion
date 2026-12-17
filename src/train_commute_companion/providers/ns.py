@@ -391,6 +391,7 @@ def _train_call(raw: object) -> TrainCall | None:
     actual, planned = raw.get("actualStock"), raw.get("plannedStock")
     return TrainCall(
         uic=uic,
+        planned_departure=_dt(departure.get("plannedTime")),
         departed=_dt(departure.get("actualTime")),
         departure_cancelled=departure.get("cancelled") is True,
         arrival_cancelled=arrival.get("cancelled") is True,
@@ -834,13 +835,16 @@ class NsProvider:
         return _query_station_ids(answer, ids) if ids else answer
 
     async def train_record(self, train: TrainId) -> TrainRecord:
-        payload = await self._get(
-            "/v2/journey",
-            {
-                "train": train.train_number,
-                "dateTime": train.planned_departure.isoformat(timespec="seconds"),
-            },
-        )
+        params = {
+            "train": train.train_number,
+            "dateTime": train.planned_departure.isoformat(timespec="seconds"),
+        }
+        try:
+            payload = await self._get("/v2/journey", params)
+        except (AuthError, ServerError):
+            # A look-back must never pause the live polls or mark the key rejected over this one
+            # endpoint. A rate limit stays shared: it is for the key.
+            raise ProviderError("NS train record is unavailable") from None
         return map_train_record(payload, train)
 
     async def planned_works(self) -> PlannedWorks:

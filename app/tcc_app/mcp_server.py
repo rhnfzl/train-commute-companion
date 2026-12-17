@@ -118,7 +118,8 @@ def add_travel_tools(server: MCPServer, dispatch: Dispatch) -> None:
             "forecast. Use it to explain a crowded or missing train. 'until' (HH:MM in the "
             "Netherlands, default now) is the last scheduled departure to include, so pass the "
             "traveller's own train. It covers the 90 minutes before that. It knows today only. "
-            "'unknown' means NS reported no departure, so do not say that train ran. The crowd "
+            "'unknown' means NS's record is incomplete, so do not say that train ran. With a change "
+            "of trains it lists the first train only. The crowd "
             "level is a forecast, not a count. It shares check_trip's 30-second limit."
         ),
         annotations=READ_ONLY.model_copy(update={"open_world_hint": True}),

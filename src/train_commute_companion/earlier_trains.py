@@ -1,7 +1,7 @@
 """What today's earlier trains did: ran, were cancelled or were cut short, and how long they were."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
@@ -13,7 +13,8 @@ from train_commute_companion.providers.base import ProviderAnswer, TrainCall, Tr
 
 LOOK_BACK = timedelta(minutes=90)
 MAX_TRAINS = 6  # each train costs one NS request
-MAX_SEARCHES = 3  # NS returns about five trips per search
+MAX_SEARCHES = 4  # NS returns about five trips per search
+DEADLINE_S = 15  # the local relay gives up after 20
 
 
 class Outcome(StrEnum):
@@ -30,14 +31,19 @@ class Window:
 
     @classmethod
     def ending(cls, now: datetime, until: time | None) -> "Window":
-        """Today only: NS drops the cancellations and real departure times of earlier days."""
-        local = now.astimezone(TZ)
-        end = local if until is None else datetime.combine(local.date(), until, TZ)
-        if to_utc(end) > to_utc(local):
-            end = local
-        midnight = datetime.combine(local.date(), time(), TZ)
-        start = (to_utc(end) - LOOK_BACK).astimezone(TZ)
-        return cls(start if to_utc(start) > to_utc(midnight) else midnight, end)
+        """Today only: NS drops the cancellations and real departure times of earlier days.
+        `until` counts to the end of its minute; a time that occurs twice (clock change) means
+        the latest one that has passed."""
+        instant = to_utc(now)
+        day = now.astimezone(TZ).date()
+        end = instant
+        if until is not None:
+            asked = datetime.combine(day, until, TZ)
+            passed = [t for f in (0, 1) if (t := to_utc(asked.replace(fold=f))) <= instant]
+            if passed:
+                end = min(max(passed) + timedelta(seconds=59), instant)
+        start = max(end - LOOK_BACK, to_utc(datetime.combine(day, time(), TZ)))
+        return cls(start.astimezone(TZ), end.astimezone(TZ))
 
     def holds(self, at: datetime) -> bool:
         return to_utc(self.start) <= to_utc(at) <= to_utc(self.until)
@@ -59,29 +65,45 @@ def first_legs(answers: Sequence[ProviderAnswer]) -> list[Leg]:
 
 
 def next_search(answer: ProviderAnswer, window: Window) -> datetime | None:
-    """Where to continue when NS's page ends before the window does."""
+    """Where to continue when NS's page ends before the window does. From the last departure
+    itself, as more trains may share it; a page that adds nothing later moves on a minute."""
     legs = first_legs((answer,))
     if not legs:
         return None
-    last = to_utc(_scheduled(legs[-1]))
-    # a page without progress would be asked for again and again
-    if last <= to_utc(answer.query.at) or last >= to_utc(window.until):
-        return None
-    return (last + timedelta(minutes=1)).astimezone(TZ)
+    at, last = to_utc(answer.query.at), to_utc(_scheduled(legs[-1]))
+    following = last if last > at else at + timedelta(minutes=1)
+    return None if following > to_utc(window.until) else following.astimezone(TZ)
+
+
+def _calls(
+    leg: Leg, record: TrainRecord | None, now: datetime
+) -> tuple[TrainCall | None, TrainCall | None]:
+    """The boarding and alighting calls: the same station at the scheduled time, then the first
+    later call at the other station. A train can visit a station twice, and its number runs
+    again tomorrow."""
+    calls = record.calls if record else ()
+    for i, call in enumerate(calls):
+        if (
+            call.uic == leg.board.uic
+            and call.planned_departure is not None
+            and to_utc(call.planned_departure) == to_utc(_scheduled(leg))
+        ):
+            if call.departed is not None and to_utc(call.departed) > to_utc(now):
+                call = replace(call, departed=None)  # an estimate, not a departure
+            return call, next((c for c in calls[i + 1 :] if c.uic == leg.alight.uic), None)
+    return None, None
 
 
 def _outcome(board: TrainCall | None, alight: TrainCall | None) -> Outcome:
     """The trip planner forgets a cancellation once the train is due, so only the train's own
-    record counts, and a departure without a reported time is never called a train that ran."""
+    record counts, and one with a gap never makes a train that ran."""
     if board is None:
         return Outcome.UNKNOWN
     if board.departure_cancelled:
         return Outcome.CANCELLED
-    if board.departed is None:
+    if board.departed is None or alight is None:
         return Outcome.UNKNOWN
-    if alight is not None and alight.arrival_cancelled:
-        return Outcome.CUT_SHORT
-    return Outcome.RAN
+    return Outcome.CUT_SHORT if alight.arrival_cancelled else Outcome.RAN
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,19 +129,23 @@ class EarlierTrain:
             destination=self.to,
             outcome=message(f"earlier.{self.outcome}", language, time=self.departed or ""),
         )
-        if self.carriages and self.seats and self.outcome is not Outcome.CANCELLED:
-            line += message("earlier.length", language, carriages=self.carriages, seats=self.seats)
-            if self.planned_seats and self.seats < self.planned_seats:
-                line += message("earlier.shorter", language, seats=self.planned_seats)
+        if self.outcome is not Outcome.CANCELLED:
+            if self.carriages:
+                line += message("earlier.carriages", language, count=self.carriages)
+            if self.seats:
+                line += message("earlier.seats", language, count=self.seats)
+                if self.planned_seats and self.seats < self.planned_seats:
+                    line += message("earlier.shorter", language, count=self.planned_seats)
         if self.crowd_forecast and self.outcome is not Outcome.CANCELLED:
             line += message("trip.crowd", language, level=self.crowd_forecast)
         return line + "".join(f" NS: {note}." for note in self.notes)
 
 
-def _train(leg: Leg, record: TrainRecord | None, catalogue: Stations) -> EarlierTrain:
-    calls = {call.uic: call for call in record.calls} if record else {}
-    board = calls.get(leg.board.uic or "")
-    outcome = _outcome(board, calls.get(leg.alight.uic or ""))
+def _train(
+    leg: Leg, record: TrainRecord | None, now: datetime, catalogue: Stations
+) -> EarlierTrain:
+    board, alight = _calls(leg, record, now)
+    outcome = _outcome(board, alight)
     code = leg.alight.code
     return EarlierTrain(
         train_number=leg.train.train_number,
@@ -142,12 +168,13 @@ def earlier_result(
     origin: str,
     destination: str,
     window: Window,
+    now: datetime,
     catalogue: Stations,
     *,
     truncated: bool,
     language: MessageLanguage = "en",
 ) -> dict[str, Any]:
-    trains = [_train(leg, records.get(leg.train), catalogue) for leg in legs]
+    trains = [_train(leg, records.get(leg.train), now, catalogue) for leg in legs]
     names = {code: catalogue.name(code) for code in (origin, destination)}
     start, until = hhmm(window.start), hhmm(window.until)
     lines = [
