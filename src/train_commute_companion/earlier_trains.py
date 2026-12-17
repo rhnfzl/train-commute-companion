@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
 
-from train_commute_companion.calendar import TZ, hhmm, to_utc
+from train_commute_companion.calendar import TZ, hhmm, resolve_local, to_utc
 from train_commute_companion.catalogue import MessageLanguage, message
 from train_commute_companion.model import Leg, Stations, TrainId
 from train_commute_companion.providers.base import ProviderAnswer, TrainCall, TrainRecord
@@ -38,8 +38,11 @@ class Window:
         day = now.astimezone(TZ).date()
         end = instant
         if until is not None:
-            asked = datetime.combine(day, until, TZ)
-            passed = [t for f in (0, 1) if (t := to_utc(asked.replace(fold=f))) <= instant]
+            first, again = (
+                resolve_local(day, until, edge="start"),
+                resolve_local(day, until, edge="end"),
+            )
+            passed = [t for t in (to_utc(first), to_utc(again)) if t <= instant]
             if passed:
                 end = min(max(passed) + timedelta(seconds=59), instant)
         start = max(end - LOOK_BACK, to_utc(datetime.combine(day, time(), TZ)))
@@ -64,15 +67,19 @@ def first_legs(answers: Sequence[ProviderAnswer]) -> list[Leg]:
     return sorted(legs.values(), key=lambda leg: to_utc(_scheduled(leg)))
 
 
-def next_search(answer: ProviderAnswer, window: Window) -> datetime | None:
-    """Where to continue when NS's page ends before the window does. From the last departure
-    itself, as more trains may share it; a page that adds nothing later moves on a minute."""
-    legs = first_legs((answer,))
-    if not legs:
-        return None
-    at, last = to_utc(answer.query.at), to_utc(_scheduled(legs[-1]))
+def next_search(answer: ProviderAnswer, window: Window) -> tuple[datetime | None, bool]:
+    """Where to continue when NS's page ends before the window does, and if no train can have
+    been missed. From the last departure itself, as more trains may share it. A page with nothing
+    later has to move on a minute, and may have left out trains of the minute it leaves."""
+    if not answer.connections:
+        return None, True
+    at = to_utc(answer.query.at)
+    last = max(to_utc(_scheduled(route.legs[0])) for route in answer.connections)
     following = last if last > at else at + timedelta(minutes=1)
-    return None if following > to_utc(window.until) else following.astimezone(TZ)
+    return (
+        None if following > to_utc(window.until) else following.astimezone(TZ),
+        last > at,
+    )
 
 
 def _calls(
@@ -90,7 +97,19 @@ def _calls(
         ):
             if call.departed is not None and to_utc(call.departed) > to_utc(now):
                 call = replace(call, departed=None)  # an estimate, not a departure
-            return call, next((c for c in calls[i + 1 :] if c.uic == leg.alight.uic), None)
+            later = [
+                c
+                for c in calls[i + 1 :]
+                if c.uic == leg.alight.uic and c.planned_arrival is not None
+            ]
+            planned = leg.alight.planned_arrival
+            same = [
+                c
+                for c in later
+                if planned and c.planned_arrival and to_utc(c.planned_arrival) == to_utc(planned)
+            ]
+            # two visits and neither at the scheduled time: no telling which one was meant
+            return call, same[0] if same else later[0] if len(later) == 1 else None
     return None, None
 
 

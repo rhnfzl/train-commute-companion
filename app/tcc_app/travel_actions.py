@@ -159,6 +159,24 @@ class TravelActions:
             None,
         )
 
+    def read_only(self, name: str) -> bool:
+        """Locked by the settings, which no choice in Telegram can change."""
+        agent = self._agents.get(name)
+        return agent is not None and agent.key in self._read_only
+
+    def refuse_read_only(
+        self, request: Mapping[str, Any], token: str | None
+    ) -> dict[str, Any] | None:
+        agent = self.agent(token)
+        if (
+            agent is None
+            or not self.read_only(agent.name)
+            or request.get("tool") not in ("change_travel_plan", "change_travel_preference")
+        ):
+            return None
+        # its own status: a client can tell this lock from the Deny a tap can undo
+        return result("read_only", f"{agent.name} may read plans and can never change them.")
+
     def policy(self, agent: Agent) -> str:
         if not self._safe or agent.key in self._read_only:
             return "deny"
@@ -232,6 +250,8 @@ class TravelActions:
         agent = self.agent(token)
         if agent is None:
             return result("denied", "Connect a registered agent to use travel plan tools.")
+        if (locked := self.refuse_read_only(request, token)) is not None:
+            return locked
         tool = request.get("tool")
         if tool == "list_travel_plans":
             return self.rt.list_travel_plans()
@@ -247,9 +267,6 @@ class TravelActions:
             r"[a-zA-Z0-9._:-]{1,96}", request_id
         ):
             return result("invalid", "Use a request ID of 1 to 96 letters, numbers or . _ : -")
-        if agent.key in self._read_only and tool != "get_travel_change":
-            # its own status: a client can tell this lock from the Deny a tap can undo
-            return result("read_only", f"{agent.name} may read plans and can never change them.")
         key = hashlib.sha256(f"{agent.key}:{request_id}".encode()).hexdigest()[:48]
         self._prune()
         submitted = request.get("change")

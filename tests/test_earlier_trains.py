@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 
@@ -39,8 +40,9 @@ def leg(dep, arr, number, **kw):
 
 
 def record(scheduled, departed=None, *, notes=(), arrival_cancelled=False, **board):
-    out = TrainCall("1", at(scheduled), at(departed) if departed else None, **board)
-    return TrainRecord((out, TrainCall("2", arrival_cancelled=arrival_cancelled)), notes)
+    out = TrainCall("1", at(scheduled), departed=at(departed) if departed else None, **board)
+    there = TrainCall("2", planned_arrival=at("08:30"), arrival_cancelled=arrival_cancelled)
+    return TrainRecord((out, there), notes)
 
 
 async def rig_at(tmp_path, now, legs):
@@ -201,16 +203,26 @@ def outcome(*calls, now="09:00"):
 
 
 def test_only_this_visit_on_this_day_proves_that_the_train_ran():
-    ran, there = TrainCall("1", at("08:12"), at("08:13")), TrainCall("2")
+    ran = TrainCall("1", at("08:12"), departed=at("08:13"))
+    there = TrainCall("2", planned_arrival=at("08:40"))
     assert outcome(ran, there) == "ran"
     cancelled = TrainCall("1", at("08:12"), departure_cancelled=True)
-    assert outcome(cancelled, TrainCall("1", at("08:58"), at("08:58")), there) == "cancelled"
+    assert (
+        outcome(cancelled, TrainCall("1", at("08:58"), departed=at("08:58")), there) == "cancelled"
+    )
     tomorrow = timedelta(days=1)
     assert (
-        outcome(TrainCall("1", at("08:12") + tomorrow, at("08:13") + tomorrow), there) == "unknown"
+        outcome(TrainCall("1", at("08:12") + tomorrow, departed=at("08:13") + tomorrow), there)
+        == "unknown"
     )
     assert outcome(ran, there, now="08:12") == "unknown"  # still an estimate
     assert outcome(ran) == outcome(there, ran) == "unknown"  # no later call at the destination
+    assert outcome(ran, TrainCall("2")) == "unknown"  # NS recorded no arrival there
+    missed = replace(there, arrival_cancelled=True)
+    early = replace(there, planned_arrival=at("08:30"))
+    assert outcome(ran, early, missed) == "cut_short"  # the scheduled visit counts, not the first
+    late = replace(there, planned_arrival=at("08:50"))
+    assert outcome(ran, early, late) == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -218,7 +230,7 @@ def test_only_this_visit_on_this_day_proves_that_the_train_ran():
     [
         (datetime(2026, 10, 25, 4, 0, tzinfo=TZ), time(2, 50), "01:50Z"),
         (datetime(2026, 10, 25, 2, 55, tzinfo=TZ), time(2, 50), "00:50Z"),
-        (datetime(2026, 3, 29, 5, 0, tzinfo=TZ), time(2, 30), "01:30Z"),
+        (datetime(2026, 3, 29, 5, 0, tzinfo=TZ), time(2, 30), "01:00Z"),
     ],
 )
 def test_window_around_a_clock_change(now, until, end):
@@ -284,3 +296,42 @@ async def test_question_waits_while_the_live_polls_back_off(tmp_path):
     calls = len(rig.provider.calls)
     assert isinstance(await rig.rt.check_earlier_trains("AAA", "UT"), Refused)
     assert len(rig.provider.calls) == calls
+
+
+async def test_question_never_touches_the_live_key_or_budget(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, now="09:00")
+    await rig.rt.start()
+
+    async def broken():
+        raise AuthError("x")
+
+    monkeypatch.setattr(rig.provider, "stations", broken)
+    assert isinstance(await rig.rt.check_earlier_trains("AAA", "UT"), Refused)
+    assert not rig.rt.key_rejected
+    assert rig.rt._gate.budget.allow(rig.clock.now(), live=False)
+
+
+async def test_full_page_of_one_minute_is_reported_as_incomplete(tmp_path):
+    legs = [leg("08:00", "08:30", str(i)) for i in range(3)]
+    rig = await rig_at(tmp_path, "08:20", legs)
+    real = rig.provider.trips
+
+    async def two(q):
+        got = await real(q)
+        due = [c for c in got.connections if c.legs[0].train.planned_departure >= q.at]
+        return replace(got, connections=tuple(due[:2]))
+
+    rig.provider.trips = two
+    rig.provider.records = {str(i): record("08:00", "08:00") for i in range(3)}
+    result = await rig.rt.check_earlier_trains("AAA", "UT")
+    assert isinstance(result, dict) and len(result["trains"]) == 2 and result["truncated"]
+
+
+async def test_slow_station_list_ends_at_the_deadline(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, now="09:00")
+    rig.path.unlink()
+    await rig.rt.start()
+    monkeypatch.setattr("train_commute_companion.runtime.DEADLINE_S", 0.01)
+    monkeypatch.setattr(rig.provider, "stations", lambda: asyncio.sleep(5))
+    refused = await rig.rt.check_earlier_trains("AAA", "UT")
+    assert isinstance(refused, Refused) and refused.kind is RefusalKind.RETRY

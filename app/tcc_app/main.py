@@ -464,6 +464,8 @@ async def dispatch_mcp(app: App, request: dict[str, Any], token: str | None) -> 
                 return await travel_connections_tool(app.rt, request)
     if tool in ("get_status", "get_next_connections", "get_works_ahead"):
         return mcp_answer(app)(request)
+    if actions is not None and (locked := actions.refuse_read_only(request, token)) is not None:
+        return locked
     if app.bot is None:
         return {"status": "denied", "text": "Connect Telegram to manage travel plans."}
     return await app.bot.travel_actions.dispatch(request, token, app.bot.prompt_travel_approval)

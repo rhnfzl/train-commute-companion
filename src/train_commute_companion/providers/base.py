@@ -149,6 +149,7 @@ class TrainCall:
 
     uic: str
     planned_departure: datetime | None = None
+    planned_arrival: datetime | None = None
     departed: datetime | None = None  # reported only, never the schedule
     departure_cancelled: bool = False
     arrival_cancelled: bool = False

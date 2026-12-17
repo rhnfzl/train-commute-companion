@@ -4288,6 +4288,14 @@ class Runtime:
             return Refused(message("trip.settings_pending", language), RefusalKind.RETRY)
         return None
 
+    def _note_on_demand_key(self, got: object) -> None:
+        """A question reports a rejected key only while nothing is followed: otherwise the live
+        polls judge the key, and a question neither raises nor clears their warning."""
+        if self.config is None and not self.state.travel_plans:
+            self._track_key_rejection(
+                "auth" if got == "auth" else None, "trip question", self.now()
+            )
+
     async def _trip_stations(
         self, origin: str, destination: str, language: MessageLanguage
     ) -> tuple[str, str, Stations] | Refused:
@@ -4300,7 +4308,8 @@ class Runtime:
         self._next_quick_trip = tick + 30
         known = self.known_stations
         if not known:
-            got = await self._listing(self._provider.stations, "quick trip station list")
+            got = await self._on_demand.listing(self._provider.stations, "station list")
+            self._note_on_demand_key(got)
             if got == "auth":
                 return Refused(message("trip.auth", language), RefusalKind.RETRY)
             if not got or isinstance(got, str):
@@ -4331,10 +4340,6 @@ class Runtime:
     ) -> dict[str, Any] | Refused:
         """What today's trains up to `until` did. Changes and notifies nothing."""
         language = self._shared_language()
-        stations = await self._trip_stations(origin, destination, language)
-        if isinstance(stations, Refused):
-            return stations
-        start, end, catalogue = stations
         window = Window.ending(self.now(), until)
         answers: list[ProviderAnswer] = []
         records: dict[TrainId, TrainRecord] = {}
@@ -4342,22 +4347,25 @@ class Runtime:
         truncated = False
         try:
             async with asyncio.timeout(DEADLINE_S):
+                stations = await self._trip_stations(origin, destination, language)
+                if isinstance(stations, Refused):
+                    return stations
+                start, end, catalogue = stations
                 at: datetime | None = window.start
                 while at is not None and len(answers) < MAX_SEARCHES:
                     query = Query(start, end, at)
                     answer = await self._on_demand.trips(query, live=False, window_end=None)
-                    self._track_key_rejection(
-                        answer if isinstance(answer, str) else None, "earlier trains", self.now()
-                    )
+                    self._note_on_demand_key(answer)
                     if answer == "auth":
                         return Refused(message("trip.auth", language), RefusalKind.RETRY)
                     if isinstance(answer, str):
                         return Refused(message("trip.unavailable", language), RefusalKind.RETRY)
                     answers.append(answer)
-                    at = next_search(answer, window)
+                    at, sure = next_search(answer, window)
+                    truncated = truncated or not sure
                 legs = [x for x in first_legs(answers) if window.holds(x.train.planned_departure)]
                 shown = legs[-MAX_TRAINS:]
-                truncated = at is not None or len(shown) < len(legs)
+                truncated = truncated or at is not None or len(shown) < len(legs)
                 for leg in shown:
                     ask = functools.partial(self._provider.train_record, leg.train)
                     record = await self._on_demand.listing(ask, "earlier trains")
@@ -4393,9 +4401,7 @@ class Runtime:
         start, end, catalogue = stations
         query = Query(start, end, self.now().astimezone(TZ))
         answer = await self._on_demand.trips(query, live=False, window_end=None)
-        self._track_key_rejection(
-            answer if isinstance(answer, str) else None, "quick trip", self.now()
-        )
+        self._note_on_demand_key(answer)
         if answer == "auth":
             return Refused(message("trip.auth", language), RefusalKind.RETRY)
         if refusal := self._quick_trip_refusal(language):

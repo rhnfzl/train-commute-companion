@@ -318,3 +318,8 @@ async def test_read_only_agent_can_never_change_plans_or_preferences(tmp_path, t
         request = {"tool": tool, "change": {"action": "create"}, "request_id": tool}
         assert (await dispatch_mcp(app, request, TOKEN))["status"] == "read_only"
     assert fake.changes == 0 and not tg.sent
+    await app.bot.handle(msg(app, "/agents"))
+    shown = tg.sent[-1]
+    assert "desktop: Read only" in shown["text"] and "ag|desktop" not in json.dumps(shown)
+    app.bot = None
+    assert (await dispatch_mcp(app, request, TOKEN))["status"] == "read_only"

@@ -392,6 +392,7 @@ def _train_call(raw: object) -> TrainCall | None:
     return TrainCall(
         uic=uic,
         planned_departure=_dt(departure.get("plannedTime")),
+        planned_arrival=_dt(arrival.get("plannedTime")),
         departed=_dt(departure.get("actualTime")),
         departure_cancelled=departure.get("cancelled") is True,
         arrival_cancelled=arrival.get("cancelled") is True,
