@@ -174,6 +174,21 @@ async def test_changed_relay_signature_is_a_failed_push(hass, monkeypatch, caplo
     assert "push via notify.mobile_app_phone failed" in caplog.text
 
 
+async def test_relay_gets_the_registration_home_assistant_2026_12_asks_for(
+    hass, monkeypatch, phone
+):
+    calls = []
+
+    async def send_message(session, device_name, registration, data):
+        calls.append((device_name, registration["webhook_id"], data["message"]))
+
+    monkeypatch.setattr("homeassistant.components.mobile_app.notify._send_message", send_message)
+    payload = notify_payload(Severity.LOUD, "x")
+    assert await notifier_mod.async_push(hass, "mobile_app_phone", payload) is True
+    entry = hass.data["mobile_app"]["config_entries"]["hook1"]
+    assert calls == [(entry.title, "hook1", "x")]
+
+
 @pytest.mark.parametrize(
     "data",
     [
@@ -696,7 +711,8 @@ async def test_remapped_target_cannot_receive_an_ordinary_private_alert(hass, mo
     assert not calls
 
 
-async def test_a_local_push_can_claim_only_one_relay_fallback(hass):
+@pytest.mark.parametrize("ha_2026_12", [False, True])
+async def test_a_local_push_can_claim_only_one_relay_fallback(hass, ha_2026_12):
     entered = asyncio.Event()
     release = asyncio.Event()
     calls = []
@@ -707,19 +723,23 @@ async def test_a_local_push_can_claim_only_one_relay_fallback(hass):
         entered.set()
         await release.wait()
 
+    async def send_message_2026_12(session, device_name, registration, data):
+        assert (device_name, registration) == ("Phone", {"webhook_id": "hook1"})
+        await send_message(session, None, data)
+
     def send_notification(message, callback):
         nonlocal fallback
         fallback = callback
 
     channel = SimpleNamespace(async_send_notification=send_notification, pending_confirms={})
-    entry = SimpleNamespace(title="Phone")
+    entry = SimpleNamespace(title="Phone", data={"webhook_id": "hook1"})
     task = asyncio.create_task(
         notifier_mod._push_local(
             hass,
             channel,
             entry,
             {"message": "Alert"},
-            SimpleNamespace(_send_message=send_message),
+            SimpleNamespace(_send_message=send_message_2026_12 if ha_2026_12 else send_message),
             None,
             None,
         )

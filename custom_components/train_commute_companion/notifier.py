@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import threading
@@ -11,6 +12,7 @@ from enum import StrEnum
 from types import ModuleType
 from typing import Any, cast
 
+from aiohttp import ClientSession
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventOrigin, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -238,7 +240,7 @@ async def _push_mobile(
     fallback runs in a task this push owns: once the push stops waiting (deadline, cancel) its
     pending confirmation is withdrawn and the fallback cancelled, and a retired owner never
     relays."""
-    # shortcut: calls mobile_app internals (HA 2026.10.4), re-check on each HA bump
+    # shortcut: calls mobile_app internals (HA 2026.12.2), re-check on each HA bump
     # imported here: only reached once mobile_app is loaded, which the manifest does not require
     from homeassistant.components.mobile_app import notify as mobile_notify
 
@@ -256,9 +258,20 @@ async def _push_mobile(
                 f"{entry.title} has no push relay and no confirming local push channel"
             )
         async with asyncio.timeout(NOTIFY_TIMEOUT_S):
-            await mobile_notify._send_message(async_get_clientsession(hass), entry, message)
+            await _relay(mobile_notify, async_get_clientsession(hass), entry, message)
         return True
     return await _push_local(hass, channel, entry, message, mobile_notify, retired, tasks, allowed)
+
+
+async def _relay(
+    mobile_notify: ModuleType, session: ClientSession, entry: ConfigEntry, message: dict[str, Any]
+) -> None:
+    send = mobile_notify._send_message
+    # HA 2026.12 takes the device name and registration where older versions take the entry
+    if "registration" in inspect.signature(send).parameters:
+        await send(session, entry.title, entry.data, message)
+    else:
+        await send(session, entry, message)
 
 
 def _on_confirmation(pending: dict[str, Any], settle: Callable[[bool], None]) -> Callable[[], None]:
@@ -299,7 +312,7 @@ async def _push_local(
         try:
             if (retired is not None and retired.is_set()) or not allowed():
                 return
-            await mobile_notify._send_message(session, entry, d)
+            await _relay(mobile_notify, session, entry, d)
             ok = True
         except HomeAssistantError as err:
             relay_timed_out = _timeout(err)
