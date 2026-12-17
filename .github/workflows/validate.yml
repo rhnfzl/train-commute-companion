@@ -72,3 +72,7 @@ jobs:
       - run: uv sync --locked --python 3.14 --group ha
       - run: uv pip install --upgrade pytest-homeassistant-custom-component
       - run: uv run --no-sync pytest tests_ha -q
+      # The test package can lag behind Home Assistant, so check the push relay on the real release.
+      - run: >-
+          docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo:/repo/src --entrypoint python3
+          ghcr.io/home-assistant/home-assistant:stable scripts/check_newest_ha_push.py

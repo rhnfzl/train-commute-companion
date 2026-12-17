@@ -711,7 +711,8 @@ async def test_remapped_target_cannot_receive_an_ordinary_private_alert(hass, mo
     assert not calls
 
 
-async def test_a_local_push_can_claim_only_one_relay_fallback(hass):
+@pytest.mark.parametrize("ha_2026_12", [False, True])
+async def test_a_local_push_can_claim_only_one_relay_fallback(hass, ha_2026_12):
     entered = asyncio.Event()
     release = asyncio.Event()
     calls = []
@@ -722,19 +723,23 @@ async def test_a_local_push_can_claim_only_one_relay_fallback(hass):
         entered.set()
         await release.wait()
 
+    async def send_message_2026_12(session, device_name, registration, data):
+        assert (device_name, registration) == ("Phone", {"webhook_id": "hook1"})
+        await send_message(session, None, data)
+
     def send_notification(message, callback):
         nonlocal fallback
         fallback = callback
 
     channel = SimpleNamespace(async_send_notification=send_notification, pending_confirms={})
-    entry = SimpleNamespace(title="Phone")
+    entry = SimpleNamespace(title="Phone", data={"webhook_id": "hook1"})
     task = asyncio.create_task(
         notifier_mod._push_local(
             hass,
             channel,
             entry,
             {"message": "Alert"},
-            SimpleNamespace(_send_message=send_message),
+            SimpleNamespace(_send_message=send_message_2026_12 if ha_2026_12 else send_message),
             None,
             None,
         )
