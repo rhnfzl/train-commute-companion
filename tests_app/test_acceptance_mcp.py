@@ -14,6 +14,12 @@ from tcc_app.mcp_server import build as build_server
 from tcc_app.web import start_readout
 
 ALL_REPLAYS = sorted(p.stem for p in REPLAYS.glob("*.yaml"))  # the single- and two-profile replays
+# The longest replay runs twice, each run reading every other step, so two workers can share it.
+LONGEST = "two_profiles_different_days"
+RUNS = [
+    *(pytest.param(name, 0, 1, id=name) for name in ALL_REPLAYS if name != LONGEST),
+    *(pytest.param(LONGEST, i, 2, id=f"{LONGEST}-{i}", marks=pytest.mark.longest) for i in (0, 1)),
+]
 
 WARNINGS = ("  NS data: not fresh", "  NS data: fresh, last poll failed", "Planned-works check:",
             "Profile file refused: ", "Your NS key was rejected.", "State cannot be saved",
@@ -28,16 +34,19 @@ def _is_warning(line: str) -> bool:
     )
 
 
-@pytest.mark.parametrize("name", ALL_REPLAYS)
-async def test_mcp_reads_agree_with_status(tmp_path, tg, sock, name):  # 10.4
+@pytest.mark.parametrize(("name", "first", "every"), RUNS)
+async def test_mcp_reads_agree_with_status(tmp_path, tg, sock, name, first, every):  # 10.4
     app, rp = build_from_replay(tmp_path, tg, REPLAYS / f"{name}.yaml")
     server = await start_readout(sock, mcp_answer(app))
-    checks = 0
+    checks = steps = 0
     hidden = f"Profile file refused: {REFUSAL_HIDDEN}"  # MCP never echoes the raw refusal (Task 6)
     async with Client(build_server(sock)) as c:
 
         async def check() -> None:
-            nonlocal checks
+            nonlocal checks, steps
+            steps += 1
+            if (steps - 1) % every != first:
+                return
             before = len(tg.sent)
             await app.bot.handle(msg(app, "/status", 1000 + checks))
             status = "\n".join(m["text"] for m in tg.sent[before:])  # every part split_text sent
