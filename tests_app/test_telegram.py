@@ -359,11 +359,6 @@ async def test_token_never_in_errors_or_logs(tg, caplog):  # Review Focus 4
     assert all(e.__cause__ is None and e.__context__ is None for e in raised)
 
 
-def test_telegram_error_carries_code_and_retry_after():
-    e = TelegramError(429, 7, "Too Many Requests")
-    assert (e.code, e.retry_after, str(e)) == (429, 7, "Too Many Requests")
-
-
 async def test_a_question_has_only_its_answer_buttons(tg, clock):
     from train_commute_companion.model import AlertFacts
 

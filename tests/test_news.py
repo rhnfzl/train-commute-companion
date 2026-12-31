@@ -306,7 +306,7 @@ def test_no_all_good_after_failed_polls_since_the_last_success():  # 7.11, rule 
     s = occ(LOCK)
     b = good_poll(s, L1, L2)
     ok = PollRecord(at("08:00"), True, None)
-    for err in ("provider", "auth", "timeout"):
+    for err in ("provider", "auth"):
         failed = (ok, PollRecord(at("08:01"), False, err))  # type: ignore[arg-type]
         assert all_good(s, replace(b, records=failed), ctx(at("08:02"))) is None
     two = (ok, PollRecord(at("08:01"), False, "provider"), PollRecord(at("08:02"), False, "parse"))

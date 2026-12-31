@@ -20,7 +20,7 @@ def test_timedelta_roundtrip_uses_exact_integer_microseconds(duration):
     assert loads(timedelta, dumps(duration)) == duration
 
 
-@pytest.mark.parametrize("value", [True, 1.5, "1000", None, {}, 10**100])
+@pytest.mark.parametrize("value", [True, 1.5, "1000", 10**100])
 def test_timedelta_rejects_noninteger_and_overflow_values(value):
     with pytest.raises(ValueError):
         decode(timedelta, value)

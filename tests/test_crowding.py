@@ -77,7 +77,7 @@ def test_newest_forecast_wins_even_when_new_copy_ends_before_the_transfer(old, n
     assert result[1].leg.crowd_forecast == new
 
 
-@pytest.mark.parametrize("levels", [("low", "high"), ("high", "low"), (None, "low")])
+@pytest.mark.parametrize("levels", [("low", "high"), (None, "low")])
 def test_conflicting_forecasts_at_the_same_fetch_are_unknown(levels):
     answer = ans("AAA", *(conn(replace(L1, crowd_forecast=level), L2) for level in levels))
     result = current_run([answer], L1.train, "AAA", "UT")

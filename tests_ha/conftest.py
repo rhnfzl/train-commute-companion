@@ -19,9 +19,23 @@ def hass_config_dir(tmp_path) -> str:
     return str(tmp_path)
 
 
+async def unload_entries(hass: HomeAssistant) -> None:
+    # twice: unloading cancels work a failed test left waiting, and a saved options form can still
+    # be reloading the entry, which loads it again
+    for _ in range(2):
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
+                await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
+async def auto_enable_custom_integrations(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> AsyncIterator[None]:
+    """Unloads what the test set up: a runtime thread left behind fails whichever test runs next."""
     yield
+    await unload_entries(hass)
 
 
 @pytest.fixture
@@ -37,10 +51,7 @@ async def tcc_freezer(hass: HomeAssistant) -> AsyncIterator[FrozenDateTimeFactor
         ) as freezer:
             ha_rig.FREEZER = freezer
             yield freezer
-        for entry in hass.config_entries.async_entries(DOMAIN):
-            if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
-                await hass.config_entries.async_unload(entry.entry_id)
-        await hass.async_block_till_done()
+        await unload_entries(hass)
     finally:
         ha_rig.PATCH.undo()
         ha_rig.FREEZER = ha_rig.PATCH = None

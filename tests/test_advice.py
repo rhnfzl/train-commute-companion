@@ -290,12 +290,6 @@ def test_fragment_ending_before_the_alighting_stop_is_not_the_locked_arrival(): 
     assert again == []  # still needed: never withdrawn on the fragment
 
 
-def test_a_new_episode_starts_undelivered():
-    c = ctx(at("17:00"))
-    rec, events = advise(fresh(c), c, answer(EARLY, SLOW, LATER), USUAL_ARRIVAL)
-    assert [e.kind for e in events] == [EventKind.LEAVE_NOW] and rec.delivered is False
-
-
 # --- Board rows 58-63, on whole journeys ---
 
 

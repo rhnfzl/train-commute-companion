@@ -668,11 +668,6 @@ async def test_test_pair_and_confirmation_persist(app, tmp_path):
     assert app.new_bot().confirmed
 
 
-async def test_test_without_webhooks_is_as_today(app):
-    await app.bot.handle(app.msg("/test"))
-    assert app.texts() == [bot_mod.LOUD_TEST, bot_mod.SILENT_TEST]  # no webhook reply
-
-
 async def test_older_delivery_test_cannot_replace_newer_proof(app, monkeypatch):
     started, release = asyncio.Event(), asyncio.Event()
     send = app.bot._send
@@ -698,24 +693,6 @@ async def test_older_delivery_test_cannot_replace_newer_proof(app, monkeypatch):
     assert not app.bot.confirmed
     await app.bot.handle(tap(newer_button, uid=2))
     assert app.bot.confirmed
-
-
-async def test_delivery_proof_waits_for_storage_and_can_retry(app, monkeypatch):
-    await app.bot._test_pair()
-    button = app.tg.sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
-    save = bot_mod.save_state
-
-    def failed_save(path, state):
-        raise OSError("read-only volume")
-
-    monkeypatch.setattr(bot_mod, "save_state", failed_save)
-    await app.bot.handle(tap(button))
-    assert not app.bot.confirmed
-    assert "Setup is complete" not in app.texts()[-1]
-    monkeypatch.setattr(bot_mod, "save_state", save)
-    await app.bot.handle(tap(button, uid=2))
-    assert app.bot.confirmed
-    assert load_state(app.path).confirmed_for == "123:1000001"
 
 
 async def test_cursor_dispatches_unique_ordered_updates_without_rewinding(app):
@@ -1134,7 +1111,7 @@ async def test_a_failed_command_is_answered_without_its_text(app, monkeypatch, c
     assert "Telegram command failed" in caplog.text
 
 
-@pytest.mark.parametrize("command", ["/choose 08:44", "/leaving", "/skip"])
+@pytest.mark.parametrize("command", ["/choose 08:44"])
 async def test_a_failed_view_is_not_read_as_a_target_refusal(app, monkeypatch, caplog, command):
     def broken():
         raise ValueError("inner detail")

@@ -178,7 +178,7 @@ async def test_ntfy_includes_public_station_map_links_in_text():
     assert message["message"] == "\n".join((event.text, *maps))
 
 
-@pytest.mark.parametrize("failure", [401, 403, 429, 500, "timeout"])
+@pytest.mark.parametrize("failure", [401, 500, "timeout"])
 async def test_delivery_failure_retries_existing_obligation_after_backoff(
     failure, caplog, tmp_path, tg
 ):

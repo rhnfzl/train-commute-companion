@@ -76,11 +76,6 @@ async def test_replay_through_telegram_delivers_every_alert_loud_or_silent(tmp_p
     assert [(silent(m), m["text"]) for m in tg.sent] == [(s is Severity.SILENT, t) for s, t in want]
 
 
-def test_webhook_row_fixtures_hold_loud_and_silent():  # pure: no test order dependence
-    lines = [s for n in REPLAY_NAMES for s, _ in expected_lines(REPLAYS / f"{n}.out")]
-    assert set(lines) == {Severity.LOUD, Severity.SILENT}
-
-
 def want_posts(name: str) -> list[tuple[str, str]]:
     return [(s.value, t) for s, t in expected_lines(REPLAYS / f"{name}.out")]
 

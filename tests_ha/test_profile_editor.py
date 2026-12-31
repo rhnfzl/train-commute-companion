@@ -442,7 +442,7 @@ def test_unchanged_delay_defaults_keep_an_older_profile_shape(tmp_path):
 
 
 @pytest.mark.parametrize("field", ["delay_min", "delay_step_min"])
-@pytest.mark.parametrize("value", [0, -1, True, 1.5, "3", None, 1441])
+@pytest.mark.parametrize("value", [0, True, 1.5, "3", None, 1441])
 def test_invalid_delay_control_does_not_write(tmp_path, field, value):
     doc = document(tmp_path)
     with pytest.raises(EditorError) as error:

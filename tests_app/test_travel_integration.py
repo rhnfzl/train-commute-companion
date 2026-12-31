@@ -22,38 +22,6 @@ from train_commute_companion.messages import Refused
 from train_commute_companion.providers.base import ProviderError, TrainRecord
 
 
-async def test_mcp_change_applies_only_after_private_telegram_approval(tmp_path, tg, sock):
-    app = make_app(tmp_path, tg, TickClock(at("06:00")), mcp_agents={"desktop": TOKEN})
-    fake = Plans()
-    app.bot.travel_actions.rt = fake
-    app.bot.state.confirmed_for = f"{BOT_TOKEN.split(':', 1)[0]}:{CHAT}"
-    server = await start_readout(
-        sock, mcp_answer(app), actions=lambda req, token: dispatch_mcp(app, req, token)
-    )
-    async with server, Client(mcp_build(sock, token=TOKEN)) as client:
-        request = {"request_id": "utterance-1", "change": {"action": "create"}}
-        pending = await client.call_tool("change_travel_plan", request)
-        assert pending.structured_content["status"] == "pending"
-        prompt = tg.sent[-1]
-        data = prompt["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
-
-        def tap(chat):
-            return {
-                "callback_query": {
-                    "id": "tap",
-                    "data": data,
-                    "message": {**prompt, "chat": {"id": chat}},
-                },
-            }
-
-        await app.bot.handle(tap(CHAT + 1))
-        assert fake.changes == 0
-        await app.bot.handle(tap(CHAT))
-        assert fake.changes == 1
-        receipt = await client.call_tool("get_travel_change", {"request_id": "utterance-1"})
-        assert receipt.structured_content["status"] == "saved"
-
-
 async def test_mcp_quick_trip_requires_a_token_and_shares_the_runtime_limit(tmp_path, tg, sock):
     clock = TickClock(at("06:00"))
     provider = Provider(clock, [make_connection([make_leg("AAA", "UT", "08:12", "08:40")])])

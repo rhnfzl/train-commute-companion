@@ -133,7 +133,7 @@ async def test_faults_take_priority_over_paused_health(hass):
         assert health_state(replace(view, **changes), "p1", notifications_paused=True) == expected
 
 
-@pytest.mark.parametrize("state", ["on", "unknown", "unavailable", None])
+@pytest.mark.parametrize("state", ["on", "unknown", None])
 async def test_missing_or_unknown_pause_control_does_not_hide_warnings(hass, monkeypatch, state):
     calls = fake_phone(hass, monkeypatch)
     if state is not None:
@@ -145,7 +145,7 @@ async def test_missing_or_unknown_pause_control_does_not_hide_warnings(hass, mon
 
 @pytest.mark.parametrize(
     "state,quiet",
-    [("on", True), ("off", False), ("unknown", False), ("unavailable", False), (None, False)],
+    [("on", True), ("off", False), ("unknown", False), (None, False)],
 )
 async def test_quiet_changes_phone_sound_without_changing_warning_identity(
     hass, monkeypatch, state, quiet

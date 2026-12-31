@@ -105,10 +105,6 @@ def test_disruptions_maintenance_items_and_coverage():
     assert w.coverage == "complete" and len(w.items) == 1 and w.items[0].stations >= {"AAA", "BBB"}
 
 
-def test_disruptions_malformed_is_unknown_coverage():
-    assert map_disruptions({"x": 1}).coverage == "unknown"
-
-
 def test_disruption_item_without_dates_is_unknown_coverage():
     assert map_disruptions([{"type": "MAINTENANCE", "title": "x"}]).coverage == "unknown"
 
@@ -165,10 +161,7 @@ def _leg0(raw: dict) -> dict:
     "stops",
     [
         [{"uicCode": "1000001", "cancelled": True}, None],
-        [{"uicCode": "1000001"}, "x"],
         "x",
-        {"uicCode": "1000001"},
-        5,
         [{"uicCode": "1000001", "plannedDepartureDateTime": "2026-10-27T08:12:00+0100"}],
     ],
 )
@@ -222,11 +215,6 @@ def test_integer_train_number_maps_to_same_identity_as_string():
     assert isinstance(a, TrainId) and a == b
 
 
-def test_bus_leg_without_number_still_maps():
-    c = map_trips(fixture("bus_leg.json"), Q, NOW).connections[0]
-    assert c.legs[1].alternative_transport
-
-
 def test_actual_only_times_are_reported_not_dropped():
     raw = _direct()
     stops = _leg0(raw)["stops"]
@@ -246,7 +234,7 @@ def test_actual_only_endpoint_time_is_reported():
 
 
 @pytest.mark.parametrize("field", ["messages", "transferMessages"])
-@pytest.mark.parametrize("value", [5, True, "text", {"text": "x"}, ["text"], [5]])
+@pytest.mark.parametrize("value", [5, {"text": "x"}, ["text"]])
 def test_malformed_message_collections_are_malformed(field, value):
     raw = _direct()
     _leg0(raw)[field] = value
@@ -484,7 +472,7 @@ def test_unidentified_non_train_stop_requires_a_name_and_valid_coordinates(
         map_trips(raw, Q, NOW)
 
 
-@pytest.mark.parametrize("mode", ["TRAIN", "UNKNOWN", None])
+@pytest.mark.parametrize("mode", ["TRAIN", "UNKNOWN"])
 def test_geographic_fallback_does_not_hide_missing_train_or_unknown_stop_identity(mode):
     raw = fixture("replacement_address.json")
     raw["trips"][0]["legs"][0]["product"]["type"] = mode

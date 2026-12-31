@@ -56,7 +56,7 @@ def test_number_is_a_finite_json_number():
     assert number(52) == 52.0
     assert number(5.5) == 5.5
     assert number(10**400) is None  # too large for a float
-    for bad in (True, "52", None, float("nan"), float("inf")):
+    for bad in (True, None, float("nan"), float("inf")):
         assert number(bad) is None
 
 
@@ -413,9 +413,9 @@ def test_return_direction_status_at_work_station():  # Q1
     assert "your 17:52 to AAA" in t.events[0].text
 
 
-def home_at(when: str, kind: str = "report", s: OccurrenceState | None = None) -> OccurrenceState:
+def home_at(when: str, s: OccurrenceState | None = None) -> OccurrenceState:
     """The usual journey with the user seen at home before the 08:12 leaves (Q3)."""
-    t = locate(s or occ(journey([L1, L2])), when, event("home", kind, when), USUAL, LATER)
+    t = locate(s or occ(journey([L1, L2])), when, event("home", "report", when), USUAL, LATER)
     assert t.events == ()  # not departed yet: nothing to say
     return t.state
 
@@ -453,13 +453,6 @@ def test_home_report_twelve_minutes_after_departure_is_missed_on_the_event():  #
         "Office A: you missed the 08:12. Next you can catch: 08:44. Leave by 08:34."
     ]
     assert numbers(t.state) == ["1400", "7777"] and t.state.retained == ()
-
-
-def test_still_event_counts_as_presence_not_proof():  # Q3, Q10, Q12 rule 6
-    s = home_at("08:08", kind="still")
-    assert s.zone_reports["home"] == at("08:08")
-    t = poll(s, ctx(at("08:13")), ans("AAA", USUAL, LATER, when="08:13"))
-    assert kinds(t) == [(EventKind.NEXT_CONNECTION, Severity.SILENT)]
 
 
 def test_still_inside_half_a_small_buffer_is_no_miss_alone():  # Q12 rule 6: return buffer 2

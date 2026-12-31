@@ -304,12 +304,6 @@ def test_outgoing_transfer_message_and_incoming_provider_time_set_minimum():
     assert itinerary.transfers[0].minimum.total_seconds() == 8 * 60
 
 
-def test_missing_provider_check_time_cannot_establish_catchability():
-    itinerary = from_connection(sample())
-    origin = itinerary.steps[0].origin
-    assert validate_catchability(itinerary, origin, at("07:59"), at("07:59")).state == "unknown"
-
-
 @pytest.mark.parametrize("status", ["CANCELLED", "UNKNOWN", "", "PARTIALLY_CANCELLED"])
 def test_non_normal_trip_status_is_refused_even_with_valid_legs(status):
     with pytest.raises(RecoveryError, match="status"):

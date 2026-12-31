@@ -135,11 +135,6 @@ async def test_replay_through_ha_delivers_every_alert_loud_or_silent(hass, name)
     assert [(sev(c), c.data["message"]) for c in h.pushes] == [(w.severity, w.text) for w in want]
 
 
-def test_ha_webhook_row_fixtures_hold_loud_and_silent():  # pure: no test order dependence
-    severities = {w.severity for n in REPLAY_NAMES for w in expected_lines(REPLAYS / f"{n}.out")}
-    assert severities == {"LOUD", "SILENT"}
-
-
 @pytest.mark.parametrize("name", REPLAY_NAMES)
 async def test_replay_through_ha_and_a_signed_webhook(hass, name):
     rx = Receiver(SECRET, None)

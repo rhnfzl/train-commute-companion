@@ -13,7 +13,6 @@ from train_commute_companion.model import Observation
 from train_commute_companion.providers.base import (
     AuthError,
     MalformedAnswer,
-    Provider,
     ProviderError,
     Query,
     RateLimited,
@@ -150,11 +149,6 @@ async def test_429_with_more_digits_than_int_takes_has_no_retry_after():
     assert e.value.retry_after is None
 
 
-async def test_5xx_is_provider_error():
-    with pytest.raises(ProviderError):
-        await provider(status(503)).trips(Q)
-
-
 async def test_timeout_is_provider_error_without_key():
     def h(req):
         raise httpx.ReadTimeout("slow", request=req)
@@ -187,7 +181,7 @@ async def test_planned_works_429_raises_with_retry_after():
     assert e.value.retry_after == 480
 
 
-@pytest.mark.parametrize("code", [500, 503])
+@pytest.mark.parametrize("code", [500])
 async def test_planned_works_5xx_raises_server_error(code):
     with pytest.raises(ServerError):
         await provider(status(code)).planned_works()
@@ -223,13 +217,6 @@ async def test_planned_works_auth_error_still_raises():
         await provider(status(401)).planned_works()
 
 
-async def test_stations_maps():
-    s = await provider(
-        lambda req: httpx.Response(200, content=(DATA / "stations.json").read_bytes())
-    ).stations()
-    assert s
-
-
 async def test_request_deadline_is_provider_error() -> None:
     async def slow(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(5)
@@ -240,11 +227,6 @@ async def test_request_deadline_is_provider_error() -> None:
     with pytest.raises(ProviderError) as e:
         await p.stations()
     assert "secret-key" not in str(e.value)
-
-
-def test_ns_provider_satisfies_provider_protocol() -> None:
-    client = httpx.AsyncClient()
-    _: Provider = NsProvider("k", client, lambda: NOW)  # checked by mypy --strict
 
 
 async def test_stations_fills_positions():

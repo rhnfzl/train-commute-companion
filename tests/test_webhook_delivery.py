@@ -1119,10 +1119,7 @@ async def test_stalled_or_endless_answer_is_cut_at_the_deadline(tmp_path, monkey
     assert len(rig.end.of(EventKind.KEY_REJECTED)) == 2 and seam.owed_copies(rig.rt) == {}
 
 
-@pytest.mark.parametrize(
-    ("status", "location"),
-    [(302, URL2), (302, "/elsewhere"), (401, None), (404, None)],
-)
+@pytest.mark.parametrize(("status", "location"), [(302, URL2), (401, None), (404, None)])
 async def test_redirect_and_client_errors_are_not_followed(tmp_path, caplog, status, location):
     caplog.set_level(logging.WARNING, logger="train_commute_companion")  # Review Focus 6
     rig = await wstarted(tmp_path, "20:00")

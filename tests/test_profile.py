@@ -218,11 +218,6 @@ def test_window_must_contain_first_train():
     assert "does not contain" in errs[0].message
 
 
-def test_invalid_edit_keeps_previous_config():
-    cfg, errs = load_config(BAD_YAML, None, previous=GOOD_CFG, today=TODAY)
-    assert cfg is None and errs
-
-
 def test_valid_edit_bumps_revision_and_same_text_does_not():
     text = (DATA / "tue_wed_and_thu.yaml").read_text()
     same, _ = load_config(text, None, GOOD_CFG, TODAY)

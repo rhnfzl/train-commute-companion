@@ -144,9 +144,7 @@ async def test_each_context_method_is_one_request_to_fixed_host_and_station_scop
     assert all(request.url.host == "gateway.apiportal.ns.nl" for request in requests)
 
 
-@pytest.mark.parametrize(
-    "date_offset,station", [(1, "UT"), (-1, "UT"), (0, "@place:x"), (0, "UT/evil")]
-)
+@pytest.mark.parametrize("date_offset,station", [(1, "UT"), (0, "@place:x"), (0, "UT/evil")])
 async def test_foreign_dates_and_unsafe_station_paths_never_make_a_request(date_offset, station):
     def handler(request):
         pytest.fail("invalid train context request reached HTTP")

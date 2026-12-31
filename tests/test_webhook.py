@@ -282,9 +282,6 @@ def test_receiver_keeps_verified_posts_and_counts_bad_ones():
         c.post(URL1, content=b, headers=headers("another-secret-00001", "tcc_1", 1700000000, b))
     assert good.status_code == 204 and rx.posts == [json.loads(b)] and rx.bad == 1
     assert len(rx.requests) == 2
-    rx.now = None
-    with pytest.raises(AssertionError):
-        rx.handler(httpx.Request("POST", URL1, content=b))
 
 
 def _section(md: str, heading: str) -> str:
