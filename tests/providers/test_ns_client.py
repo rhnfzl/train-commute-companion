@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -202,6 +203,13 @@ async def test_planned_works_invalid_json_is_unknown_coverage():
 async def test_planned_works_unreadable_answer_is_unknown_coverage():
     pw = await provider(status(200, body=b'{"x": 1}')).planned_works()
     assert pw.coverage == "unknown" and pw.items == ()
+
+
+async def test_trips_malformed_messages_is_malformed_answer():
+    raw = json.loads((DATA / "on_time_direct.json").read_bytes())
+    raw["trips"][0]["legs"][0]["messages"] = 5
+    with pytest.raises(MalformedAnswer):
+        await provider(lambda req: httpx.Response(200, json=raw)).trips(Q)
 
 
 async def test_planned_works_auth_error_still_raises():

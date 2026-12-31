@@ -200,6 +200,13 @@ def test_train_without_usable_number_is_malformed(number):
         map_trips(raw, Q, NOW)
 
 
+def test_train_missing_number_is_malformed():
+    raw = _direct()
+    del _leg0(raw)["product"]["number"]
+    with pytest.raises(MalformedAnswer):
+        map_trips(raw, Q, NOW)
+
+
 def test_integer_train_number_maps_to_same_identity_as_string():
     raw = _direct()
     _leg0(raw)["product"]["number"] = 1234

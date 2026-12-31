@@ -50,7 +50,7 @@ def test_overnight_return_uses_original_commute_weekday_before_offset():
     assert paused.paused_on(schedule.key.service_date)
 
 
-@pytest.mark.parametrize("value", [None, {"Tuesday": "09:12"}, {"tue": 912}, {"tue": "25:00"}])
+@pytest.mark.parametrize("value", [None, [], {"Tuesday": "09:12"}, {"tue": 912}, {"tue": "25:00"}])
 def test_invalid_weekday_override_is_refused(value):
     import json
 

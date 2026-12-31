@@ -413,9 +413,9 @@ def test_return_direction_status_at_work_station():  # Q1
     assert "your 17:52 to AAA" in t.events[0].text
 
 
-def home_at(when: str, kind: str = "report", s: OccurrenceState | None = None) -> OccurrenceState:
+def home_at(when: str, s: OccurrenceState | None = None) -> OccurrenceState:
     """The usual journey with the user seen at home before the 08:12 leaves (Q3)."""
-    t = locate(s or occ(journey([L1, L2])), when, event("home", kind, when), USUAL, LATER)
+    t = locate(s or occ(journey([L1, L2])), when, event("home", "report", when), USUAL, LATER)
     assert t.events == ()  # not departed yet: nothing to say
     return t.state
 
