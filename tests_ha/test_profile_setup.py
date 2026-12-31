@@ -117,7 +117,7 @@ async def test_guided_profile_waits_for_phone_confirmation_before_writing(hass, 
     assert raw["profiles"][0]["pauses"] == [{"start": "2027-04-01", "end": "2027-04-07"}]
 
 
-@pytest.mark.parametrize("field", ["repeat_every_weeks"])
+@pytest.mark.parametrize("field", ["repeat_monthly", "repeat_every_weeks", "repeat_end_after"])
 async def test_recurrence_numbers_reject_booleans_in_the_form(hass, field):
     flow = await guided(hass)
     schema = flow["data_schema"]

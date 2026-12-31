@@ -312,7 +312,7 @@ async def test_partner_eta_reaches_only_the_selected_registration(
     assert not events
 
 
-@pytest.mark.parametrize("relay", [500, "client_error", "timeout"])
+@pytest.mark.parametrize("relay", [500, 429, "client_error", "timeout"])
 async def test_relay_failure_logged_by_mobile_app_is_false(hass, aioclient_mock, phone, relay):
     if relay == "client_error":
         aioclient_mock.post(RELAY, exc=ClientError())

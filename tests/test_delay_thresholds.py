@@ -207,7 +207,7 @@ def test_legacy_arrival_protection_does_not_bypass_known_routine_delays(
 
 
 @pytest.mark.parametrize("field", ["delay_min", "delay_step_min"])
-@pytest.mark.parametrize("value", [0, True, 3.0, None, 1441])
+@pytest.mark.parametrize("value", [0, True, 3.0, "3", None, 1441])
 def test_invalid_yaml_minutes_are_clear_errors(field, value):
     text = PROFILES.replace("UT_MIN", "4").replace("TRANSFERS", "[]")
     profiles, errors = parse_profiles(

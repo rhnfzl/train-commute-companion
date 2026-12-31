@@ -76,7 +76,7 @@ def test_invalid_or_mismatched_context_fails_closed(field, value):
         map_train_context({**CONTEXT, field: value}, TRAIN, "UT", NOW)
 
 
-@pytest.mark.parametrize("value", [-1, True, 1.5, 10**20])
+@pytest.mark.parametrize("value", [-1, True, 1.5, "6", 10**20])
 def test_invalid_capacity_is_not_seat_availability(value):
     raw = deepcopy(CONTEXT)
     raw["materieeldelen"][0]["zitplaatsen"]["fietsplekken"] = value

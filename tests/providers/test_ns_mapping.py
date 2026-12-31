@@ -227,7 +227,7 @@ def test_actual_only_endpoint_time_is_reported():
 
 
 @pytest.mark.parametrize("field", ["messages", "transferMessages"])
-@pytest.mark.parametrize("value", [5, ["text"]])
+@pytest.mark.parametrize("value", [5, {"text": "x"}, ["text"]])
 def test_malformed_message_collections_are_malformed(field, value):
     raw = _direct()
     _leg0(raw)[field] = value

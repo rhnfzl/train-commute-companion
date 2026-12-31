@@ -71,10 +71,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --python 3.14 --group ha
       - run: uv pip install --upgrade-package pytest-homeassistant-custom-component pytest-homeassistant-custom-component
-      # that release fixes the Home Assistant version; the rest follows Home Assistant's own pins, not the newest
+      # move only what the new Home Assistant pins: the newest of everything breaks its test plugin
       - run: >-
-          uv pip install --upgrade --constraint .venv/lib/python3.14/site-packages/homeassistant/package_constraints.txt
-          pytest-homeassistant-custom-component
+          uv pip install --constraint .venv/lib/python3.14/site-packages/homeassistant/package_constraints.txt
+          $(uv pip freeze --exclude-editable | cut -d= -f1)
       - run: uv run --no-sync pytest tests_ha -q -n 4 --dist worksteal
       # The test package can lag behind Home Assistant, so check the push relay on the real release.
       - run: >-

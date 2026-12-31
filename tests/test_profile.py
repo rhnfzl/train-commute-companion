@@ -424,6 +424,7 @@ P3 = """
 @pytest.mark.parametrize(
     ("leg", "window", "first"),
     [
+        ("outbound", '["07:12", "08:12"]', "08:12"),
         ("return", '["16:00", "17:52"]', "17:52"),
         ("return", '["23:00", "00:10"]', "00:10"),  # crosses midnight
     ],

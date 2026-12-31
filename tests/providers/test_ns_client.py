@@ -115,7 +115,7 @@ async def test_trip_request_resolves_catalogue_uic_ids_without_changing_the_quer
     assert len(seen) == 2  # catalogue already loaded by runtime startup
 
 
-@pytest.mark.parametrize("code", [401])
+@pytest.mark.parametrize("code", [401, 403])
 async def test_auth_error_without_key_in_message(code):
     with pytest.raises(AuthError) as e:
         await provider(status(code)).trips(Q)

@@ -633,7 +633,7 @@ async def test_options_webhooks_saved_after_accepted_test_sends(hass):  # owner 
 @pytest.mark.parametrize("failure", ["401", "connect"])
 @pytest.mark.usefixtures("tcc_freezer")
 async def test_options_webhooks_refuse_saving_when_a_test_send_fails(hass, failure):
-    h, rx = await loaded(hass, status=503 if failure == "503" else 401)
+    h, rx = await loaded(hass, status=401)
     if failure == "connect":
 
         def refuse(request):

@@ -250,6 +250,7 @@ def test_current_file_without_delivered_is_kept_aside(tmp_path):
     "text, reason",
     [
         ("[1]", "unknown version [1]"),
+        ("null", "unknown version None"),
         ('{"version": 3}', "unknown version 3"),
         ('{"write_counter": 1, "state": {}}', "unknown version None"),
     ],

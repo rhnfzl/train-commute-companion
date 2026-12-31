@@ -20,11 +20,13 @@ def hass_config_dir(tmp_path) -> str:
 
 
 async def unload_entries(hass: HomeAssistant) -> None:
-    await hass.async_block_till_done()  # a saved options form can still be reloading the entry
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
-            await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
+    # twice: unloading cancels work a failed test left waiting, and a saved options form can still
+    # be reloading the entry, which loads it again
+    for _ in range(2):
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
+                await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
 
 
 @pytest.fixture(autouse=True)

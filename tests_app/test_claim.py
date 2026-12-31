@@ -112,6 +112,7 @@ async def test_private_claim_persists_routes_and_still_needs_delivery_proof(uncl
         {"code": "wrong"},
         {"code": CODE + "\ud800"},
         {"kind": "group"},
+        {"kind": None},
         {"chat": True},
         {"command": "edited_message"},
         {"code": CODE + " extra"},
