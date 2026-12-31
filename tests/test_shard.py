@@ -3,7 +3,10 @@ from types import SimpleNamespace
 import pytest
 from shard import pytest_collection_modifyitems as split
 
-CONFIG = SimpleNamespace(hook=SimpleNamespace(pytest_deselected=lambda items: None))
+CONFIG = SimpleNamespace(
+    hook=SimpleNamespace(pytest_deselected=lambda items: None),
+    option=SimpleNamespace(collectonly=False),
+)
 
 
 def test_every_test_runs_in_exactly_one_part(monkeypatch):

@@ -7,7 +7,8 @@ import pytest
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if not (shard := os.environ.get("TEST_SHARD")):
+    # a test compares its own list with --collect-only, so that always shows every test
+    if config.option.collectonly or not (shard := os.environ.get("TEST_SHARD")):
         return
     index, total = map(int, shard.split("/"))
     if not 0 <= index < total:
