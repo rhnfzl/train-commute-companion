@@ -440,20 +440,26 @@ async def test_continuous_outage_shares_tries_and_bounds_the_queue(tmp_path, cap
     assert all(b - a >= timedelta(seconds=60) for a, b in pairwise(times))
 
 
-async def test_alerts_faster_than_the_rest_hit_the_cap(tmp_path, caplog):
+async def test_alerts_faster_than_the_rest_hit_the_cap(tmp_path, caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="train_commute_companion")  # round 5
     rig = await wstarted(tmp_path, "20:00")
     rig.end.status = 503
+    # encoding 200 copies on each of ~2,900 saves is most of this test's time, and only the
+    # restart and the end read the text
+    encode, saved = rig.store.save, []
+    monkeypatch.setattr(rig.store, "save", lambda s: saved.append(s))
     dropped = gave = 0
     for step in range(6 * 120):  # a new alert every 30 s for 6 h
         before = dict(seam.owed_copies(rig.rt))
         if step == 360:
+            encode(saved[-1])
             await rig.restart()
         alert(rig, step)
         await rig.rt.watchdog_once()
         now, after = rig.clock.now(), seam.owed_copies(rig.rt)
         assert len(after) <= MAX_COPIES
-        assert len(json.loads(rig.store.text)["webhook_copies"]) <= MAX_COPIES
+        assert all(len(s.webhook_copies) <= MAX_COPIES for s in saved)
+        del saved[:-1]
         never = [c for c in before.values() if c.first_try is None]
         for cid in before.keys() - after.keys():
             c = before[cid]
@@ -470,6 +476,8 @@ async def test_alerts_faster_than_the_rest_hit_the_cap(tmp_path, caplog):
     assert len(logged(caplog, logging.WARNING, "dropped a webhook copy: more than 200")) == dropped
     assert len(logged(caplog, logging.WARNING, "gave up")) == gave
     assert dropped > 0 and gave > 0
+    encode(saved[-1])
+    assert 0 < len(json.loads(rig.store.text)["webhook_copies"]) <= MAX_COPIES
     times = rig.end.times
     assert all(b - a >= timedelta(seconds=60) for a, b in pairwise(times))
 
