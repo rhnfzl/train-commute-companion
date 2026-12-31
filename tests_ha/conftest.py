@@ -6,6 +6,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from shard import pytest_collection_modifyitems  # noqa: F401
 
 # Bind `custom_components` to this repo first: the phcc test config folder ships its own regular
 # `custom_components` package that would otherwise shadow ours and hide the integration.
