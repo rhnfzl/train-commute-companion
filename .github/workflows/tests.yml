@@ -31,9 +31,55 @@ jobs:
           python-version: "3.14"
       - run: uv run --locked --extra app pytest -q tests/test_store.py tests/test_delivery_transitions.py tests/test_writer_transitions.py tests/test_writer_model.py
 
+  static:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - name: Install locked dependencies
+        run: uv sync --locked --extra app
+      - name: Lint
+        run: uv run --no-sync ruff check src tests tests_ha tests_app tests_live custom_components app
+      - name: Type check core and app
+        run: uv run --no-sync mypy src app/tcc_app
+
+  home-assistant-types:
+    name: Home Assistant types
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          cache-suffix: home-assistant
+      - name: Install locked Home Assistant dependencies
+        run: uv sync --locked --group ha
+      - name: Type check Home Assistant
+        run: >-
+          uv run --no-sync mypy --explicit-package-bases
+          --namespace-packages -p custom_components.train_commute_companion
+
+  # Each part runs its own share of the tests; tests/support/shard.py picks them.
   tests:
     name: Tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
     steps:
@@ -46,18 +92,19 @@ jobs:
           python-version: "3.14"  # the Docker image's Python
       - name: Install locked dependencies
         run: uv sync --locked --extra app
-      - name: Lint
-        run: uv run --no-sync ruff check src tests tests_ha tests_app tests_live custom_components app
-      - name: Type check core and app
-        run: uv run --no-sync mypy src app/tcc_app
       - name: Test core and app
         run: uv run --no-sync pytest -q --durations=10
         env:
           PYTEST_ADDOPTS: ${{ inputs.parallel && '-n 4 --dist worksteal' || '' }}
+          TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
 
   dependency-floors:
     name: Dependency floors
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
     steps:
@@ -77,10 +124,15 @@ jobs:
           pytest -q --durations=10 tests tests_app
         env:
           PYTEST_ADDOPTS: ${{ inputs.parallel && '-n 4 --dist worksteal' || '' }}
+          TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
 
   home-assistant:
     name: Home Assistant
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     permissions:
       contents: read
     steps:
@@ -94,11 +146,8 @@ jobs:
           cache-suffix: home-assistant
       - name: Install locked Home Assistant dependencies
         run: uv sync --locked --group ha
-      - name: Type check Home Assistant
-        run: >-
-          uv run --no-sync mypy --explicit-package-bases
-          --namespace-packages -p custom_components.train_commute_companion
       - name: Test Home Assistant
         run: uv run --no-sync pytest tests_ha -q --durations=10
         env:
           PYTEST_ADDOPTS: ${{ inputs.parallel && '-n 4 --dist worksteal' || '' }}
+          TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}

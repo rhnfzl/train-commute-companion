@@ -101,3 +101,4 @@ testpaths = ["tests", "tests_app"]
 # phcc's plugin blocks sockets for every test; the HA suite turns it on in tests_ha/pytest.ini
 addopts = "-p no:homeassistant"
 pythonpath = ["tests/support", ".", "app"]
+markers = ["longest: starts before the other tests, so no worker waits for it at the end"]
