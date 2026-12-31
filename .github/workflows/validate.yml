@@ -41,23 +41,21 @@ jobs:
       parallel: true
 
   image:
-    # builds both release platforms without pushing, so a broken Dockerfile shows before a release
+    # builds both release platforms without pushing, so a broken Dockerfile shows before a release;
+    # each on its own kind of machine, because emulating arm64 took most of the job
     name: Docker image
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # no layer cache: setting it up and writing it takes longer than the native build
+      - run: docker build .
 
   ha-latest:
     # the integration calls private mobile_app code, so a new HA release can break it unannounced
