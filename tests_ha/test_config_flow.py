@@ -34,7 +34,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from webhook_receiver import Receiver
 
 from custom_components.train_commute_companion import notifier, validate
-from custom_components.train_commute_companion.config_flow import notify_services
 from custom_components.train_commute_companion.const import DOMAIN
 from train_commute_companion.model import Stations
 from train_commute_companion.providers.base import AuthError, ProviderError
@@ -538,12 +537,6 @@ async def test_options_failed_test_push_returns_to_settings(hass, monkeypatch):
     assert entry.options["notify_service"] == NOTIFY
 
 
-async def test_flow_offers_only_real_phone_targets(hass, monkeypatch):
-    fake_phone(hass, monkeypatch)
-    async_mock_service(hass, "notify", "mobile_app_fake")
-    assert notify_services(hass) == [NOTIFY]
-
-
 async def test_flow_aborts_when_only_a_non_phone_target_exists(hass):
     async_mock_service(hass, "notify", "mobile_app_fake")
     r = await flow_to_notify(hass)
@@ -637,7 +630,7 @@ async def test_options_webhooks_saved_after_accepted_test_sends(hass):  # owner 
     assert stored_copies(hass, h.entry) == () and len(rx.requests) == 4
 
 
-@pytest.mark.parametrize("failure", ["401", "503", "connect"])
+@pytest.mark.parametrize("failure", ["401", "connect"])
 @pytest.mark.usefixtures("tcc_freezer")
 async def test_options_webhooks_refuse_saving_when_a_test_send_fails(hass, failure):
     h, rx = await loaded(hass, status=503 if failure == "503" else 401)

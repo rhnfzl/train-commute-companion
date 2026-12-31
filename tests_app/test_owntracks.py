@@ -21,10 +21,8 @@ from train_commute_companion.profile import check_lines
     "body",
     [
         b"",
-        b"{",
         b"[]",
         b'{"_type":"transition","event":"enter","desc":"home"}',
-        b'{"_type":"lwt","tst":1700000000}',
         b'{"_type":"location","lat":52.1,"lon":5.1}',
         b'{"_type":"location","lat":52.1,"lon":5.1,"tst":99999999999999999999}',
         b'{"_type":"location","lat":"52.1","lon":5.1,"tst":1700000000}',

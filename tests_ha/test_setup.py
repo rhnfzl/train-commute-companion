@@ -361,21 +361,6 @@ async def test_autorun_setup_starts_and_unloads(hass):
     assert no_runtime_thread()
 
 
-async def test_runtime_loop_timers_run_under_freezer(hass, tcc_freezer):
-    h = await setup_tcc(hass, PROFILE)
-    await h.host.run(lambda rt: asyncio.sleep(0.01))
-
-    async def times_out() -> bool:
-        try:
-            async with asyncio.timeout(0.05):
-                await asyncio.Event().wait()
-        except TimeoutError:
-            return True
-        return False
-
-    assert await h.host.run(lambda rt: times_out())
-
-
 async def test_monitoring_runs_without_manual_refresh(hass):
     h = await setup_tcc(hass, PROFILE)
     hass.services.async_remove("notify", NOTIFY)

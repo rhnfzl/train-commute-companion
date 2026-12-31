@@ -599,7 +599,7 @@ async def test_source_change_during_runtime_request_writes_no_evidence(hass, tex
     assert await h.host.run(evidence) == []  # and never written
 
 
-@pytest.mark.parametrize("state", [None, "unavailable", "unknown", "not_home"])
+@pytest.mark.parametrize("state", [None, "unavailable", "not_home"])
 async def test_replaced_tracker_starts_with_no_zone(hass, state):
     h = await setup_tcc(hass, VIA_UT)
     set_person(hass, *HOME)

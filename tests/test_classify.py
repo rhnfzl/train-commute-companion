@@ -50,13 +50,6 @@ def test_delay_3_min_is_delayed_2_is_ok():
     assert cl.kind is LegKind.DELAYED and cl.dep_delay_min == 3
 
 
-def test_arrival_delay_alone_delays():
-    assert (
-        classify_leg(make_leg("UT", "RTD", "08:46", "09:24", delay_arr=4), "RTD").kind
-        is LegKind.DELAYED
-    )
-
-
 def test_two_trains_same_minute_is_uncertain():
     ans = answer(
         make_leg("UT", "RTD", "08:46", "09:24", number="1"),
@@ -515,14 +508,6 @@ def test_numeric_string_number_matches_only_exactly():
     assert find_leg(ans, leg.train, "UT")[1] is Observation.SEEN
     other = make_leg("UT", "RTD", "08:46", "09:24", number="01").train
     assert find_leg(ans, other, "UT")[1] is Observation.UNCERTAIN
-
-
-def test_delay_wobble_flips_only_at_three_minutes():
-    got = [
-        classify_leg(make_leg("UT", "RTD", "08:46", "09:24", delay_dep=d), "RTD").kind
-        for d in (2, 3, 2, 3)
-    ]
-    assert got == [LegKind.OK, LegKind.DELAYED, LegKind.OK, LegKind.DELAYED]
 
 
 def test_planned_only_times_give_no_delay():

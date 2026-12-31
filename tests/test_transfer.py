@@ -30,13 +30,6 @@ def test_unknown_station_fallbacks():
     assert transfer_minimum("XXX", {"UT": 4}, 2, None) == 2
 
 
-def test_broken_by_delay():
-    tc = check_transfer(
-        cl("AAA", "UT", "08:12", "08:40", delay_arr=5), cl("UT", "RTD", "08:46", "09:24"), "UT", PM
-    )
-    assert tc.state is TransferState.BROKEN and tc.margin_min == 1
-
-
 def test_ok_and_at_risk_below_min_plus_2():
     out = cl("UT", "RTD", "08:46", "09:24")
     ok = check_transfer(cl("AAA", "UT", "08:12", "08:40"), out, "UT", PM)

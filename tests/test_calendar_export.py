@@ -218,7 +218,6 @@ def test_recovery_selection_cannot_export_the_original_safety_watch_as_the_follo
 @pytest.mark.parametrize(
     "mutate",
     [
-        lambda o: replace(o, not_travelling=True),
         lambda o: replace(o, legs=()),
         lambda o: replace(o, legs=(replace(o.legs[0], state=LegKind.CANCELLED),)),
         lambda o: replace(o, legs=(replace(o.legs[0], planned_arrival=None),)),

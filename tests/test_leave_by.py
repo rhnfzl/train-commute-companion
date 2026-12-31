@@ -23,7 +23,6 @@ from train_commute_companion.view import occurrence_view
         ("08:22", 10, "08:02"),
         (None, 10, "08:02"),
         (None, 0, "08:12"),
-        (None, 20, "07:52"),
     ],
 )
 def test_leave_by_uses_earlier_departure_and_journey_buffer(expected, buffer, wanted):

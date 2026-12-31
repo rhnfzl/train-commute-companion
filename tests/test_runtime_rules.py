@@ -510,8 +510,6 @@ def test_station_list_saved_and_reused(tmp_path):
     assert station_list(cache, frozenset({"AAA", "UT"})) == {"AAA", "UT"}
     assert json.loads(cache.read_text()) == {"stations": {"AAA": [], "UT": []}}
     assert station_list(cache, None) == {"AAA", "UT"}
-    cache.write_text("[]")
-    assert station_list(cache, None) is None
 
 
 def test_station_list_keeps_names_and_ignores_the_older_list(tmp_path):

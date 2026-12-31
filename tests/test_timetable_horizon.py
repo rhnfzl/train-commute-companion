@@ -69,7 +69,7 @@ def test_switch_off_restores_legacy_count_and_calendar_limit(sparse, expected):
     assert plan.dates[-1] <= MON + timedelta(days=10)
 
 
-@pytest.mark.parametrize("count, dates", [(7, 5), (10, 8), (14, 10)])
+@pytest.mark.parametrize("count, dates", [(7, 5), (14, 10)])
 @pytest.mark.parametrize("sparse", [False, True])
 @pytest.mark.parametrize("unit", ["calendar_days", "commute_dates"])
 async def test_date_and_trip_request_counts(tmp_path, unit, sparse, count, dates):

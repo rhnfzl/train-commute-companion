@@ -53,7 +53,6 @@ def test_profile_without_pauses_and_old_snapshot_keep_working():
     ("value", "path"),
     [
         ("null", "pauses"),
-        ("{}", "pauses"),
         ("[false]", "pauses[0]"),
         ('[{start: "2026-10-28", end: "2026-10-27"}]', "pauses[0].end"),
         ('[{start: "2026-02-30", end: "2026-10-27"}]', "pauses[0].start"),

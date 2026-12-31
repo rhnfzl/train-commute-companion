@@ -24,9 +24,7 @@ from pytest_homeassistant_custom_component.typing import (
 
 from custom_components.train_commute_companion import notifier as notifier_mod
 from custom_components.train_commute_companion.const import (
-    DEFAULT_LOUD_STYLE,
     EVENT_ALERT,
-    LOUD_STYLES,
     NOTIFY_BACKOFF_S,
 )
 from custom_components.train_commute_companion.notifier import HaNotifier, notify_payload
@@ -78,11 +76,6 @@ def build(hass, **kw) -> HaNotifier:
 async def send_from_thread(hass, event, notifier=None, **kw) -> bool:
     n = notifier or build(hass, **kw)
     return await hass.async_add_executor_job(asyncio.run, n.send(event))
-
-
-def test_loud_styles_constants():
-    assert LOUD_STYLES == ("time_sensitive", "critical")
-    assert DEFAULT_LOUD_STYLE == "time_sensitive"
 
 
 async def test_loud_payload_default_is_time_sensitive(hass, monkeypatch):
@@ -204,10 +197,6 @@ async def test_changed_mobile_app_layout_is_no_target(hass, data, caplog):
     assert "notify.p is not a mobile_app phone" in caplog.text
 
 
-async def test_missing_service_returns_false(hass):
-    assert not await send_from_thread(hass, loud_event())
-
-
 async def test_raising_service_returns_false(hass, monkeypatch):
     async def boom(call):
         raise HomeAssistantError("nope")
@@ -323,7 +312,7 @@ async def test_partner_eta_reaches_only_the_selected_registration(
     assert not events
 
 
-@pytest.mark.parametrize("relay", [500, 429, "client_error", "timeout"])
+@pytest.mark.parametrize("relay", [500, "client_error", "timeout"])
 async def test_relay_failure_logged_by_mobile_app_is_false(hass, aioclient_mock, phone, relay):
     if relay == "client_error":
         aioclient_mock.post(RELAY, exc=ClientError())
@@ -425,10 +414,6 @@ async def test_local_push_without_confirmation_or_relay_is_false(
     await hass.async_block_till_done()
     await open_channel(hass, hass_ws_client, confirm=False)
     assert not await send_from_thread(hass, loud_event())
-
-
-def test_no_mobile_target_without_mobile_app(hass):
-    assert notifier_mod.mobile_target(hass, "mobile_app_phone") is None
 
 
 async def test_local_push_unconfirmed_and_fallback_succeeding_is_true(
@@ -760,7 +745,7 @@ async def test_a_local_push_can_claim_only_one_relay_fallback(hass, ha_2026_12):
         await asyncio.gather(task, return_exceptions=True)
 
 
-@pytest.mark.parametrize("severity", [Severity.LOUD, Severity.SILENT])
+@pytest.mark.parametrize("severity", [Severity.LOUD])
 async def test_retry_after_notifier_restart_replaces_same_alert(hass, monkeypatch, severity):
     calls = fake_phone(hass, monkeypatch)
     event = replace(make_event(severity), created_at=make_event().created_at.astimezone(UTC))

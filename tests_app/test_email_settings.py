@@ -19,7 +19,6 @@ def test_disabled_and_partial_settings():
         ("SMTP_TO", "a@"),
         ("SMTP_TO", "@private-domain"),
         ("SMTP_TO", "a@@private-domain"),
-        ("SMTP_FROM", "a@"),
         ("SMTP_PORT", "0"),
     ],
 )

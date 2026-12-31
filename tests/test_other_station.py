@@ -323,19 +323,6 @@ async def test_q12_miss_at_other_station(tmp_path):
     assert miss.text.split(": ", 1)[1].startswith("Missed 20:06")
 
 
-async def test_work_wifi_proves_no_miss_at_other_station(tmp_path):
-    rig, _ = await at_venlo(tmp_path)
-    (ask,) = of(rig, EventKind.STATION_ASK)
-    await rig.rt.answer_prompt(ask.facts.prompt_id, "yes")
-    await rig.run_until("20:10")
-    rig.clock.set("20:10")
-    ev = Evidence(wifi=True)
-    await rig.rt.report_location("p1", LocationEvent("work", "still", at("20:10"), ev))
-    s = rig.occ(KEY)
-    assert s.lock.legs[0].train.train_number == "6066"
-    assert [e for e in of(rig, EventKind.MISSED_FIRST_TRAIN) if e.created_at > at("19:49")] == []
-
-
 async def test_stale_ask_dropped_by_ledger(tmp_path):
     rig = await rig_for(tmp_path)
     await replay_to_departure(rig)

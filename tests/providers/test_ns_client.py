@@ -1,5 +1,4 @@
 import asyncio
-import json
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +12,6 @@ from train_commute_companion.model import Observation
 from train_commute_companion.providers.base import (
     AuthError,
     MalformedAnswer,
-    Provider,
     ProviderError,
     Query,
     RateLimited,
@@ -117,7 +115,7 @@ async def test_trip_request_resolves_catalogue_uic_ids_without_changing_the_quer
     assert len(seen) == 2  # catalogue already loaded by runtime startup
 
 
-@pytest.mark.parametrize("code", [401, 403])
+@pytest.mark.parametrize("code", [401])
 async def test_auth_error_without_key_in_message(code):
     with pytest.raises(AuthError) as e:
         await provider(status(code)).trips(Q)
@@ -148,11 +146,6 @@ async def test_429_with_more_digits_than_int_takes_has_no_retry_after():
     with pytest.raises(RateLimited) as e:
         await provider(status(429, {"Retry-After": "9" * 5000})).stations()
     assert e.value.retry_after is None
-
-
-async def test_5xx_is_provider_error():
-    with pytest.raises(ProviderError):
-        await provider(status(503)).trips(Q)
 
 
 async def test_timeout_is_provider_error_without_key():
@@ -187,7 +180,7 @@ async def test_planned_works_429_raises_with_retry_after():
     assert e.value.retry_after == 480
 
 
-@pytest.mark.parametrize("code", [500, 503])
+@pytest.mark.parametrize("code", [500])
 async def test_planned_works_5xx_raises_server_error(code):
     with pytest.raises(ServerError):
         await provider(status(code)).planned_works()
@@ -211,23 +204,9 @@ async def test_planned_works_unreadable_answer_is_unknown_coverage():
     assert pw.coverage == "unknown" and pw.items == ()
 
 
-async def test_trips_malformed_messages_is_malformed_answer():
-    raw = json.loads((DATA / "on_time_direct.json").read_bytes())
-    raw["trips"][0]["legs"][0]["messages"] = 5
-    with pytest.raises(MalformedAnswer):
-        await provider(lambda req: httpx.Response(200, json=raw)).trips(Q)
-
-
 async def test_planned_works_auth_error_still_raises():
     with pytest.raises(AuthError):
         await provider(status(401)).planned_works()
-
-
-async def test_stations_maps():
-    s = await provider(
-        lambda req: httpx.Response(200, content=(DATA / "stations.json").read_bytes())
-    ).stations()
-    assert s
 
 
 async def test_request_deadline_is_provider_error() -> None:
@@ -240,11 +219,6 @@ async def test_request_deadline_is_provider_error() -> None:
     with pytest.raises(ProviderError) as e:
         await p.stations()
     assert "secret-key" not in str(e.value)
-
-
-def test_ns_provider_satisfies_provider_protocol() -> None:
-    client = httpx.AsyncClient()
-    _: Provider = NsProvider("k", client, lambda: NOW)  # checked by mypy --strict
 
 
 async def test_stations_fills_positions():

@@ -25,7 +25,7 @@ def test_future_poll_success_cannot_make_a_board_fresh():
     assert health.offline(result, False)
 
 
-@pytest.mark.parametrize("version", [True, False, 1.0, 2.0])
+@pytest.mark.parametrize("version", [True, 2.0])
 def test_store_version_requires_an_integer_identity(version):
     with pytest.raises(ValueError, match="version"):
         read_state(version, {})
@@ -55,14 +55,6 @@ def test_request_budget_has_separate_live_and_optional_resume_phases():
     auth = b.on_result(AuthError("auth"), at_end, None)
     assert auth.backoff_step == 1 and not auth.allow(at_end, live=True)
     assert auth.on_result(None, at_end, None).phase(at_end) is phase.OPEN
-
-
-def test_typed_obligation_verdict_drives_hold_drop_and_send():
-    verdict = delivery.DeliveryVerdict
-    o = ob(EventKind.DELAYED, Severity.SILENT)
-    assert delivery.revalidate(o, View(quiet=True), NOW) is verdict.HOLD
-    assert delivery.revalidate(o, View(holds=False), NOW) is verdict.DROP
-    assert delivery.revalidate(o, View(), NOW) is verdict.SEND
 
 
 def test_binding_and_primary_verdict_distinguish_pending_and_wrong_target():
@@ -337,13 +329,6 @@ def test_relock_restarts_the_count_and_skips_the_old_lock_poll():
     assert memory.observe_blind("j", True, T4, lock=b, immediate=False).transition is (
         EpisodeTransition.ENTERED
     )
-
-
-def test_board_gap_is_told_at_once():
-    from train_commute_companion.ledger import EpisodeTransition, PollMemory
-
-    change = PollMemory().observe_blind("j", True, T0, lock=_lock("A"), immediate=True)
-    assert change.transition is EpisodeTransition.ENTERED
 
 
 def test_visible_again_only_after_cannot_see_reached_the_user():

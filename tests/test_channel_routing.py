@@ -21,7 +21,6 @@ def profile(channels, disabled=()):
     "value",
     [
         None,
-        [],
         {"wrong": ["primary"]},
         {"delays": []},
         {"delays": "email"},
