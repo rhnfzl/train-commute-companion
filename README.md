@@ -153,7 +153,7 @@ uv run --locked --python 3.14 --group ha mypy --explicit-package-bases \
 
 The [Validate workflow](.github/workflows/validate.yml) runs the full checks on every PR, including documentation changes. It cancels older runs for the same PR. Push validation runs on `main` and tags.
 
-Release tests use the same suites and run pytest serially within each job so a release dispatch can still check older tags. The nightly workflow also tests the newest Home Assistant package because the integration calls private `mobile_app` code.
+Release tests use the same suites. A manual release dispatch runs pytest serially within each job, so it can still check older tags. The nightly workflow also tests the newest Home Assistant package because the integration calls private `mobile_app` code.
 
 [Live NS checks](docs/live-testing.md) run separately with your own key and capture alerts locally.
 

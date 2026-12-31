@@ -19,6 +19,8 @@ jobs:
       contents: read
     with:
       ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      # a dispatch can name a tag from before pytest-xdist was in the lockfile
+      parallel: ${{ github.event_name == 'release' }}
 
   pypi:
     name: PyPI
